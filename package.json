@@ -1,0 +1,23 @@
+{
+  "name": "kairos",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "scripts": {
+    "build:contracts": "stellar contract build",
+    "test:contracts": "cargo test --workspace",
+    "lint:contracts": "cargo clippy --workspace --all-targets -- -D warnings",
+    "bindings": "tsx scripts/bindings.ts",
+    "setup:testnet": "tsx scripts/setup-testnet.ts",
+    "e2e:testnet": "pnpm --filter @kairos/relay exec tsx src/e2e.ts",
+    "dev": "pnpm --parallel --filter @kairos/relay --filter @kairos/web dev",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}

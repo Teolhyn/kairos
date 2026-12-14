@@ -1,0 +1,21 @@
+[package]
+name = "vault"
+description = "Kairos option vault: covered calls / cash-secured puts sold each round via RFQ"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+kairos-shared = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+options-core = { path = "../options-core" }
+rfq = { path = "../rfq" }
+mock-oracle = { path = "../mock-oracle" }

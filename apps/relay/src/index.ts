@@ -1,0 +1,109 @@
+/**
+ * Kairos relay: the off-chain half of the venue.
+ *
+ *   GET  /health            liveness + last snapshot time
+ *   GET  /markets           series, spots, top of book, fair value, Greeks
+ *   GET  /vaults            vault state, live round and history
+ *   POST /rfq/quote         firm quote for 1–4 legs
+ *   POST /rfq/sign          maker signs the taker's simulated fill
+ *   POST /faucet            test USDC / BTC / ETH
+ *
+ * Background loops: snapshot (20s), keeper (60s), book quoting (90s).
+ */
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { PORT, deployment, log, reader, sleep } from "./env.js";
+import { FaucetError, drip } from "./faucet.js";
+import { listLadders, pushMockPrices, runVaults, settleExpired } from "./keeper.js";
+import { QuoteError, collectExpired, quote, quoteBook, sign } from "./maker.js";
+import { getSnapshot, refreshSeries, refreshSnapshot } from "./market.js";
+
+const app = new Hono();
+app.use("*", cors());
+
+app.get("/health", (c) => c.json({ ok: true, updatedAt: getSnapshot().updatedAt, network: deployment.network }));
+app.get("/markets", (c) => c.json(getSnapshot()));
+
+app.get("/vaults", async (c) => {
+  const out = await Promise.all(
+    deployment.vaults.map(async (v) => {
+      const [info, round, history] = await Promise.all([
+        reader.vaultInfo(v.id),
+        reader.vaultRound(v.id),
+        reader.vaultHistory(v.id),
+      ]);
+      return { ...v, info, round, history };
+    }),
+  );
+  return c.json(out, 200, { "cache-control": "max-age=10" });
+});
+
+app.post("/rfq/quote", async (c) => {
+  try {
+    return c.json(await quote(await c.req.json()));
+  } catch (e) {
+    log("rfq", `quote failed: ${(e as Error).message}`);
+    return c.json({ error: (e as Error).message }, e instanceof QuoteError ? 400 : 500);
+  }
+});
+
+app.post("/rfq/sign", async (c) => {
+  try {
+    const { quoteId, tx } = await c.req.json<{ quoteId: string; tx: string }>();
+    return c.json({ tx: await sign(quoteId, tx) });
+  } catch (e) {
+    log("rfq", `sign failed: ${(e as Error).message}`);
+    return c.json({ error: (e as Error).message }, e instanceof QuoteError ? 400 : 500);
+  }
+});
+
+app.post("/faucet", async (c) => {
+  try {
+    const { address } = await c.req.json<{ address: string }>();
+    return c.json(await drip(address));
+  } catch (e) {
+    if (e instanceof FaucetError) return c.json({ error: e.message, missing: e.missing }, e.status);
+    return c.json({ error: (e as Error).message }, 500);
+  }
+});
+
+// Hono serializes bigints poorly; the SDK types carry them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(BigInt.prototype as any).toJSON = function () {
+  return this.toString();
+};
+
+serve({ fetch: app.fetch, port: PORT }, () => log("relay", `listening on :${PORT} (${deployment.network})`));
+
+async function loop(name: string, everyMs: number, fn: () => Promise<unknown>) {
+  for (;;) {
+    try {
+      await fn();
+    } catch (e) {
+      log(name, (e as Error).message);
+    }
+    await sleep(everyMs);
+  }
+}
+
+const disabled = new Set((process.env.DISABLE ?? "").split(",").filter(Boolean));
+await refreshSeries().catch((e) => log("market", e.message));
+await refreshSnapshot().catch((e) => log("market", e.message));
+log("market", `${getSnapshot().series.length} series, spots ${JSON.stringify(getSnapshot().spots)}`);
+
+void loop("market", 20_000, refreshSnapshot);
+if (!disabled.has("keeper")) {
+  void loop("keeper", 60_000, async () => {
+    await pushMockPrices();
+    await listLadders();
+    await settleExpired();
+    await runVaults();
+  });
+}
+if (!disabled.has("maker")) {
+  void loop("maker", 90_000, async () => {
+    await quoteBook();
+    await collectExpired();
+  });
+}

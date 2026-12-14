@@ -1,0 +1,19 @@
+[package]
+name = "integration-tests"
+description = "End-to-end tests that deploy every Kairos contract together"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+kairos-shared = { workspace = true }
+options-core = { path = "../options-core" }
+orderbook = { path = "../orderbook" }
+rfq = { path = "../rfq" }
+vault = { path = "../vault" }
+mock-oracle = { path = "../mock-oracle" }

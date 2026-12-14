@@ -1,0 +1,312 @@
+/**
+ * `KairosClient`: one object for every read and write a UI or bot needs.
+ * Wraps the generated bindings, converts to bigint-friendly types and
+ * decodes contract errors.
+ */
+import {
+  Account,
+  Address,
+  Asset,
+  BASE_FEE,
+  Contract,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  type xdr,
+} from "@stellar/stellar-sdk";
+import type { AssembledTransaction } from "@stellar/stellar-sdk/contract";
+import * as core from "./bindings/core.js";
+import * as book from "./bindings/orderbook.js";
+import * as rfqB from "./bindings/rfq.js";
+import * as vaultB from "./bindings/vault.js";
+import type { Deployment } from "./config.js";
+import { parseError, type ContractName } from "./errors.js";
+import type { Signer } from "./signer.js";
+import { toSeries, type Series } from "./types.js";
+
+export { Side, TimeInForce } from "./bindings/orderbook.js";
+export type { Order, Level, Top, PlaceResult, SeriesStats, VenueStats } from "./bindings/orderbook.js";
+export type { Position, SeriesTotals, Settlement, FeeConfig } from "./bindings/core.js";
+export type { VaultInfo, UserPosition, EpochResult, Round } from "./bindings/vault.js";
+export type { Quote, Leg } from "./bindings/rfq.js";
+
+/** Read-only calls simulate from this well-known funded-or-not account. */
+const READ_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+export class KairosClient {
+  readonly server: rpc.Server;
+  readonly core: core.Client;
+  readonly book: book.Client;
+  readonly rfq: rfqB.Client;
+  private readonly vaults = new Map<string, vaultB.Client>();
+
+  constructor(
+    readonly deployment: Deployment,
+    readonly signer?: Signer,
+  ) {
+    const allowHttp = deployment.rpcUrl.startsWith("http://");
+    this.server = new rpc.Server(deployment.rpcUrl, { allowHttp });
+    const c = deployment.contracts;
+    this.core = new core.Client(this.opts(c.core));
+    this.book = new book.Client(this.opts(c.orderbook));
+    this.rfq = new rfqB.Client(this.opts(c.rfq));
+  }
+
+  /** Binding client options; writes need a signer. */
+  opts(contractId: string) {
+    const d = this.deployment;
+    return {
+      contractId,
+      networkPassphrase: d.networkPassphrase,
+      rpcUrl: d.rpcUrl,
+      allowHttp: d.rpcUrl.startsWith("http://"),
+      publicKey: this.signer?.address,
+      signTransaction: this.signer?.signTransaction,
+      signAuthEntry: this.signer?.signAuthEntry,
+    };
+  }
+
+  /** Same client, signing as someone else. */
+  withSigner(signer: Signer): KairosClient {
+    return new KairosClient(this.deployment, signer);
+  }
+
+  vault(id: string): vaultB.Client {
+    let v = this.vaults.get(id);
+    if (!v) {
+      v = new vaultB.Client(this.opts(id));
+      this.vaults.set(id, v);
+    }
+    return v;
+  }
+
+  // ---- plumbing --------------------------------------------------------------
+
+  /** Simulates a read; decodes contract errors. */
+  async read<T>(p: Promise<AssembledTransaction<T>>, contract: ContractName): Promise<T> {
+    try {
+      const tx = await p;
+      return unwrap(tx.result);
+    } catch (e) {
+      throw parseError(e, contract);
+    }
+  }
+
+  /** Signs and submits a write; returns the contract's return value. */
+  async send<T>(p: Promise<AssembledTransaction<T>>, contract: ContractName): Promise<T> {
+    if (!this.signer) throw new Error("connect a wallet first");
+    try {
+      const tx = await p;
+      const sent = await tx.signAndSend();
+      return unwrap(sent.result);
+    } catch (e) {
+      throw parseError(e, contract);
+    }
+  }
+
+  /** Simulates an arbitrary contract call (used for token reads). */
+  async simulate(contractId: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
+    const tx = new TransactionBuilder(new Account(this.signer?.address ?? READ_SOURCE, "0"), {
+      fee: BASE_FEE,
+      networkPassphrase: this.deployment.networkPassphrase,
+    })
+      .addOperation(new Contract(contractId).call(method, ...args))
+      .setTimeout(30)
+      .build();
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw parseError(sim.error);
+    return sim.result ? scValToNative(sim.result.retval) : undefined;
+  }
+
+  // ---- market data -------------------------------------------------------------
+
+  async listSeries(): Promise<Series[]> {
+    const count = Number(await this.read(this.core.series_count(), "core"));
+    const out: Series[] = [];
+    for (let start = 1; start <= count; start += 100) {
+      const page = await this.read(this.core.list_series({ start, limit: 100 }), "core");
+      out.push(...page.map(toSeries));
+    }
+    return out;
+  }
+
+  async spot(underlying: string): Promise<bigint> {
+    return BigInt(await this.read(this.core.spot({ underlying }), "core"));
+  }
+
+  async fees() {
+    return this.read(this.core.fees(), "core");
+  }
+
+  async settlement(seriesId: number) {
+    return this.read(this.core.settlement({ series_id: seriesId }), "core");
+  }
+
+  async totals(seriesId: number) {
+    return this.read(this.core.totals({ series_id: seriesId }), "core");
+  }
+
+  async positions(owner: string) {
+    return this.read(this.core.positions({ owner }), "core");
+  }
+
+  async top(seriesId: number) {
+    return this.read(this.book.top({ series_id: seriesId }), "orderbook");
+  }
+
+  async depth(seriesId: number, side: book.Side, levels = 10) {
+    return this.read(this.book.depth({ series_id: seriesId, side, levels }), "orderbook");
+  }
+
+  async userOrders(owner: string) {
+    return this.read(this.book.user_orders({ owner }), "orderbook");
+  }
+
+  async bookStats() {
+    return this.read(this.book.stats(), "orderbook");
+  }
+
+  async seriesStats(seriesId: number) {
+    return this.read(this.book.series_stats({ series_id: seriesId }), "orderbook");
+  }
+
+  async rfqStats() {
+    return this.read(this.rfq.stats(), "rfq");
+  }
+
+  async vaultInfo(id: string) {
+    return this.read(this.vault(id).info(), "vault");
+  }
+
+  async vaultRound(id: string) {
+    return this.read(this.vault(id).round(), "vault");
+  }
+
+  async vaultPosition(id: string, user: string) {
+    return this.read(this.vault(id).position({ user }), "vault");
+  }
+
+  async vaultHistory(id: string) {
+    return this.read(this.vault(id).history(), "vault");
+  }
+
+  async tokenBalance(token: string, owner: string): Promise<bigint> {
+    try {
+      return BigInt((await this.simulate(token, "balance", [new Address(owner).toScVal()])) as bigint);
+    } catch {
+      return 0n; // no trustline / no account yet
+    }
+  }
+
+  // ---- trading -------------------------------------------------------------------
+
+  placeOrder(seriesId: number, side: book.Side, price: bigint, size: bigint, tif = book.TimeInForce.Gtc) {
+    const owner = this.me();
+    return this.send(this.book.place_order({ owner, series_id: seriesId, side, price, size, tif }), "orderbook");
+  }
+
+  sellToOpen(seriesId: number, price: bigint, size: bigint, tif = book.TimeInForce.Gtc) {
+    const owner = this.me();
+    return this.send(this.book.sell_to_open({ owner, series_id: seriesId, price, size, tif }), "orderbook");
+  }
+
+  cancelOrder(orderId: bigint) {
+    return this.send(this.book.cancel_order({ owner: this.me(), order_id: orderId }), "orderbook");
+  }
+
+  write(seriesId: number, amount: bigint) {
+    const me = this.me();
+    return this.send(this.core.write({ writer: me, series_id: seriesId, amount, long_to: me }), "core");
+  }
+
+  close(seriesId: number, amount: bigint) {
+    return this.send(this.core.close({ owner: this.me(), series_id: seriesId, amount }), "core");
+  }
+
+  settleSeries(seriesId: number) {
+    return this.send(this.core.settle_series({ series_id: seriesId }), "core");
+  }
+
+  redeem(seriesId: number) {
+    return this.send(this.core.redeem({ holder: this.me(), series_id: seriesId }), "core");
+  }
+
+  settleShort(seriesId: number) {
+    return this.send(this.core.settle_short({ writer: this.me(), series_id: seriesId }), "core");
+  }
+
+  // ---- vaults --------------------------------------------------------------------
+
+  vaultDeposit(id: string, amount: bigint) {
+    return this.send(this.vault(id).deposit({ user: this.me(), amount }), "vault");
+  }
+
+  vaultWithdraw(id: string, shares: bigint) {
+    return this.send(this.vault(id).withdraw({ user: this.me(), shares }), "vault");
+  }
+
+  vaultClaim(id: string) {
+    return this.send(this.vault(id).claim({ user: this.me() }), "vault");
+  }
+
+  vaultCancelDeposit(id: string) {
+    return this.send(this.vault(id).cancel_deposit({ user: this.me() }), "vault");
+  }
+
+  // ---- accounts --------------------------------------------------------------------
+
+  /** Classic assets (USDC, BTC, ETH test tokens) the account still needs a trustline for. */
+  async missingTrustlines(owner: string): Promise<string[]> {
+    const issued = Object.values(this.deployment.assets).filter((a) => !a.native && a.issuer);
+    try {
+      const account = await this.server.getAccountEntry(owner);
+      void account;
+    } catch {
+      return issued.map((a) => a.code);
+    }
+    const missing: string[] = [];
+    for (const a of issued) {
+      try {
+        await this.server.getTrustline(owner, new Asset(a.code, a.issuer!));
+      } catch {
+        missing.push(a.code);
+      }
+    }
+    return missing;
+  }
+
+  /** Adds trustlines for `codes` in one transaction signed by the connected wallet. */
+  async addTrustlines(codes: string[]): Promise<void> {
+    if (!this.signer || codes.length === 0) return;
+    const account = await this.server.getAccount(this.signer.address);
+    const b = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.deployment.networkPassphrase });
+    for (const code of codes) {
+      const a = this.deployment.assets[code];
+      b.addOperation(Operation.changeTrust({ asset: new Asset(a.code, a.issuer!) }));
+    }
+    const tx = b.setTimeout(60).build();
+    const { signedTxXdr } = await this.signer.signTransaction(tx.toXDR(), {
+      networkPassphrase: this.deployment.networkPassphrase,
+      address: this.signer.address,
+    });
+    const sent = await this.server.sendTransaction(TransactionBuilder.fromXDR(signedTxXdr, this.deployment.networkPassphrase));
+    if (sent.status === "ERROR") throw parseError(JSON.stringify(sent.errorResult));
+    await this.server.pollTransaction(sent.hash);
+  }
+
+  private me(): string {
+    if (!this.signer) throw new Error("connect a wallet first");
+    return this.signer.address;
+  }
+}
+
+/** Unwraps the bindings' `Result` wrapper when a method returns one. */
+function unwrap<T>(v: T): T {
+  const r = v as unknown as { isOk?: () => boolean; unwrap?: () => T };
+  if (r && typeof r.isOk === "function" && typeof r.unwrap === "function") return r.unwrap();
+  return v;
+}
+
+export { nativeToScVal };

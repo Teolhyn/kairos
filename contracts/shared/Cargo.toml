@@ -1,0 +1,17 @@
+[package]
+name = "kairos-shared"
+description = "Shared types, cross-contract interfaces and fixed-point option math for the Kairos venue"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

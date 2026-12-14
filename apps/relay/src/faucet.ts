@@ -1,0 +1,40 @@
+/** Testnet faucet: test USDC, BTC and ETH from the issuer (XLM comes from friendbot). */
+import { Asset, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { deployment, keys, reader, server } from "./env.js";
+
+const DRIP: Record<string, string> = { USDC: "25000", BTC: "0.5", ETH: "5" };
+const COOLDOWN_MS = 60 * 60 * 1000;
+const last = new Map<string, number>();
+
+export class FaucetError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 409 | 429,
+    readonly missing?: string[],
+  ) {
+    super(message);
+  }
+}
+
+export async function drip(address: string): Promise<{ hash: string; amounts: Record<string, string> }> {
+  if (!/^G[A-Z2-7]{55}$/.test(address)) throw new FaucetError("invalid account address", 400);
+  const prev = last.get(address) ?? 0;
+  if (Date.now() - prev < COOLDOWN_MS) throw new FaucetError("one drip per hour", 429);
+  const missing = await reader.missingTrustlines(address);
+  if (missing.length) throw new FaucetError("add trustlines first", 409, missing);
+
+  const account = await server.getAccount(keys.issuer.publicKey());
+  const b = new TransactionBuilder(account, { fee: "10000", networkPassphrase: deployment.networkPassphrase });
+  for (const [code, amount] of Object.entries(DRIP)) {
+    b.addOperation(
+      Operation.payment({ destination: address, asset: new Asset(code, keys.issuer.publicKey()), amount }),
+    );
+  }
+  const tx = b.setTimeout(60).build();
+  tx.sign(keys.issuer);
+  const sent = await server.sendTransaction(tx);
+  if (sent.status === "ERROR") throw new Error("faucet payment failed");
+  await server.pollTransaction(sent.hash);
+  last.set(address, Date.now());
+  return { hash: sent.hash, amounts: DRIP };
+}
