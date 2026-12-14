@@ -67,6 +67,16 @@ export interface VaultRow {
   }[];
 }
 
+/** Average-cost entry for one series, from the relay's fill indexer. */
+export interface EntryView {
+  seriesId: number;
+  net: number;
+  avgEntry: number;
+  realized: number;
+  fills: number;
+  approx: boolean;
+}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${RELAY}${path}`, {
     method: body ? "POST" : "GET",
@@ -83,5 +93,6 @@ export const relay = {
   vaults: () => call<VaultRow[]>("/vaults"),
   quote: (req: QuoteRequest) => call<QuoteResponse>("/rfq/quote", req),
   sign: (quoteId: string, tx: string) => call<{ tx: string }>("/rfq/sign", { quoteId, tx }),
+  entries: (address: string) => call<Record<number, EntryView>>(`/entries/${address}`),
   faucet: (address: string) => call<{ hash: string; amounts: Record<string, string> }>("/faucet", { address }),
 };

@@ -8,3 +8,4 @@ dist/
 *.log
 test_snapshots/
 .DS_Store
+apps/relay/data/

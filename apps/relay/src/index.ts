@@ -7,14 +7,16 @@
  *   POST /rfq/quote         firm quote for 1–4 legs
  *   POST /rfq/sign          maker signs the taker's simulated fill
  *   POST /faucet            test USDC / BTC / ETH
+ *   GET  /entries/:address  average entry price and realized P&L per series
  *
- * Background loops: snapshot (20s), keeper (60s), book quoting (90s).
+ * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (90s).
  */
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { PORT, deployment, log, reader, sleep } from "./env.js";
 import { FaucetError, drip } from "./faucet.js";
+import { entries, indexFills } from "./indexer.js";
 import { listLadders, pushMockPrices, runVaults, settleExpired } from "./keeper.js";
 import { QuoteError, collectExpired, quote, quoteBook, sign } from "./maker.js";
 import { getSnapshot, refreshSeries, refreshSnapshot } from "./market.js";
@@ -58,6 +60,14 @@ app.post("/rfq/sign", async (c) => {
   }
 });
 
+app.get("/entries/:address", (c) => {
+  try {
+    return c.json(entries(c.req.param("address")));
+  } catch {
+    return c.json({ error: "invalid address" }, 400);
+  }
+});
+
 app.post("/faucet", async (c) => {
   try {
     const { address } = await c.req.json<{ address: string }>();
@@ -93,6 +103,7 @@ await refreshSnapshot().catch((e) => log("market", e.message));
 log("market", `${getSnapshot().series.length} series, spots ${JSON.stringify(getSnapshot().spots)}`);
 
 void loop("market", 20_000, refreshSnapshot);
+void loop("indexer", 15_000, indexFills);
 if (!disabled.has("keeper")) {
   void loop("keeper", 60_000, async () => {
     await pushMockPrices();
