@@ -91,13 +91,13 @@ async function rfqSpread() {
   const before = await treasury(USDC);
   const json = await prepareFill(alice, q.quote);
   const { tx } = await post<{ tx: string }>("/rfq/sign", { quoteId: q.quote.id, tx: json });
-  const paid = await submitFill(alice, tx);
+  const paid = await submitFill(alice, json, tx, q.quote);
   const after = await treasury(USDC);
   const longAfter = await reader.positions(me).then((p) => BigInt(p.find((x) => x.series_id === s.id)?.long ?? 0n));
   check("taker received the spread", longAfter - longBefore === amount, `${fromUnits(longAfter - longBefore)} of series ${s.id}`);
   check("treasury received the RFQ fee", after - before === BigInt(q.fee) && paid === BigInt(q.fee), `${fromUnits(after - before)} USDC`);
   try {
-    await submitFill(alice, tx);
+    await submitFill(alice, json, tx, q.quote);
     check("replaying the quote fails", false);
   } catch {
     check("replaying the quote fails", true);

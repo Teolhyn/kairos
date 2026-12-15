@@ -16,12 +16,15 @@ fn md(env: &Env, a: i128, b: i128, d: i128) -> i128 {
 }
 
 /// Shares minted for `assets` against a pool of `(assets, shares)`.
-/// An empty pool mints 1:1.
+/// A pool without shares mints 1:1. A pool whose shares own nothing is
+/// priced as if it held one stroop, so worthless shares keep at most a
+/// stroop's worth of the newcomer's assets (minting 1:1 would hand them half).
+/// Never fails, so a round can always settle.
 pub fn to_shares(env: &Env, assets: i128, pool: &Snapshot) -> i128 {
-    if pool.shares == 0 || pool.assets == 0 {
+    if pool.shares == 0 {
         assets
     } else {
-        md(env, assets, pool.shares, pool.assets)
+        md(env, assets, pool.shares, pool.assets.max(1))
     }
 }
 
@@ -91,4 +94,25 @@ pub fn process_boundary(env: &Env, state: &mut State) {
     state.pending_total = 0;
 
     state.epoch += 1;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn share_pricing() {
+        let env = Env::default();
+        assert_eq!(to_shares(&env, 50, &Snapshot { assets: 0, shares: 0 }), 50);
+        assert_eq!(to_shares(&env, 50, &Snapshot { assets: 200, shares: 100 }), 25);
+    }
+
+    #[test]
+    fn worthless_shares_cannot_dilute_newcomers() {
+        let env = Env::default();
+        let minted = to_shares(&env, 50, &Snapshot { assets: 0, shares: 100 });
+        assert_eq!(minted, 5_000);
+        // The newcomer owns 5000/5100 of a 50-stroop pool: 49 stroops, losing at most one.
+        assert_eq!(to_assets(&env, minted, &Snapshot { assets: 50, shares: 5_100 }), 49);
+    }
 }

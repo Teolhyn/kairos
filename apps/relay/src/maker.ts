@@ -185,13 +185,16 @@ export async function quoteBook() {
     const now = Math.floor(Date.now() / 1000);
     const targets = quotedSeries(now);
     await reconcile(new Set(targets.map((s) => s.id)));
+    // The book refuses to rest orders worth less than this (USDC).
+    const minNotional = toNumber(BigInt(await reader.read(reader.book.min_notional(), "orderbook")));
     for (const s of targets) {
       const spot = spotOf(s.underlying);
       const u = s.underlying;
       const f = fairValue(s, spot).price;
       if (f < TICK * 2) continue; // nothing worth quoting
       const { bid, ask } = makeMarket(f, BOOK_SPREAD_BPS, TICK);
-      const size = toFixed7(BOOK_SIZE[u] ?? 1);
+      const units = BOOK_SIZE[u] ?? 1;
+      const size = toFixed7(units);
       const r = resting.get(s.id) ?? {};
       try {
         // Requote both sides together: a fresh bid must never cross our own stale ask (or vice versa).
@@ -199,12 +202,14 @@ export async function quoteBook() {
           if (r.bidId) await maker.cancelOrder(r.bidId).catch(() => undefined); // may have filled
           if (r.askId) await maker.cancelOrder(r.askId).catch(() => undefined);
           Object.assign(r, { bidId: undefined, bid: undefined, askId: undefined, ask: undefined });
-          if (bid > 0) {
+          if (bid * units >= minNotional) {
             const res = await maker.placeOrder(s.id, Side.Buy, toFixed7(bid), size, TimeInForce.PostOnly);
             Object.assign(r, { bidId: BigInt(res.order_id), bid });
           }
-          const res = await maker.sellToOpen(s.id, toFixed7(ask), size, TimeInForce.PostOnly);
-          Object.assign(r, { askId: BigInt(res.order_id), ask });
+          if (ask * units >= minNotional) {
+            const res = await maker.sellToOpen(s.id, toFixed7(ask), size, TimeInForce.PostOnly);
+            Object.assign(r, { askId: BigInt(res.order_id), ask });
+          }
         }
         resting.set(s.id, r);
       } catch (e) {

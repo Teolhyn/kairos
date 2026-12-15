@@ -3,11 +3,22 @@
  *
  * 1. Taker → relay: `QuoteRequest`. Relay → taker: `QuoteJson` (firm, short-lived).
  * 2. Taker simulates `rfq.execute(quote, taker)` and sends `tx.toJSON()` to the relay.
- * 3. The maker checks the transaction carries exactly its quote, signs its
- *    authorization entry, and returns the JSON.
- * 4. The taker signs the envelope and submits.
+ * 3. The maker checks the transaction carries exactly its quote and asks it to
+ *    authorize nothing else, signs its authorization entry, and returns the JSON.
+ * 4. The taker takes only the maker's signed entry from that JSON, puts it in
+ *    its own transaction, re-simulates, signs and submits.
  */
-import { Address, xdr } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Address,
+  BASE_FEE,
+  Operation,
+  TransactionBuilder,
+  inspectAuthEntry,
+  rpc,
+  type Transaction,
+  type xdr,
+} from "@stellar/stellar-sdk";
 import type { Leg, Quote } from "./bindings/rfq.js";
 import type { KairosClient } from "./client.js";
 import type { Signer } from "./signer.js";
@@ -72,16 +83,48 @@ export function quoteToJson(q: Quote): QuoteJson {
   };
 }
 
-/** Taker half: simulate the fill; returns the JSON to send to the maker. */
+/** Taker half: simulate the fill; returns the JSON to send to the maker. Keep it for `submitFill`. */
 export async function prepareFill(client: KairosClient, quote: QuoteJson): Promise<string> {
   if (!client.signer) throw new Error("connect a wallet first");
   const tx = await client.rfq.execute({ quote: quoteFromJson(quote), taker: client.signer.address });
   return tx.toJSON();
 }
 
-/** Taker half: submit the maker-signed transaction. Returns the fee paid. */
-export async function submitFill(client: KairosClient, signedJson: string): Promise<bigint> {
-  const tx = client.rfq.txFromJSON<bigint>(signedJson);
+/**
+ * Taker half: submits the fill. Returns the fee paid.
+ *
+ * The relay's response is not trusted as a transaction. Only the maker's
+ * signed authorization entries are taken from it, each of which must
+ * authorize exactly the invocation the taker's own `preparedJson` holds;
+ * they are spliced into the taker's transaction, which is re-simulated (the
+ * signature check costs resources the first simulation did not count) and
+ * then signed and sent.
+ */
+export async function submitFill(
+  client: KairosClient,
+  preparedJson: string,
+  signedJson: string,
+  quote: QuoteJson,
+): Promise<bigint> {
+  const tx = client.rfq.txFromJSON<bigint>(preparedJson);
+  const signed = client.rfq.txFromJSON<bigint>(signedJson);
+  const mine = invokeOp(tx.built);
+  const theirs = invokeOp(signed.built);
+  if (theirs.func.toXdr("base64") !== mine.func.toXdr("base64")) throw new Error("maker signed a different call");
+
+  const signedByMaker = theirs.auth.filter((e) => inspectAuthEntry(e).address === quote.maker);
+  const auth = mine.auth.map((entry) => {
+    if (inspectAuthEntry(entry).address !== quote.maker) return entry;
+    const want = invocationXdr(entry);
+    const i = signedByMaker.findIndex((e) => invocationXdr(e) === want && inspectAuthEntry(e).signed);
+    if (i < 0) throw new Error("maker did not sign the expected authorization");
+    return signedByMaker.splice(i, 1)[0];
+  });
+  tx.built = TransactionBuilder.cloneFrom(tx.built!)
+    .clearOperations()
+    .addOperation(Operation.invokeHostFunction({ func: mine.func, auth }))
+    .build();
+  await tx.simulate();
   const sent = await tx.signAndSend();
   return BigInt(sent.result as bigint);
 }
@@ -89,16 +132,40 @@ export async function submitFill(client: KairosClient, signedJson: string): Prom
 /**
  * Maker half: verifies `json` executes exactly `quote` and signs the maker's
  * authorization entry, valid for `ledgers` ledgers.
+ *
+ * The taker builds the transaction, including the maker's unsigned entries,
+ * and a signed entry authorizes whatever invocation it names. So the maker
+ * simulates the call itself and refuses unless every entry for its address
+ * authorizes exactly an invocation that simulation produced.
  */
 export async function makerSign(client: KairosClient, maker: Signer, json: string, quote: QuoteJson, ledgers = 24) {
+  // txFromJSON already rejects any contract other than the RFQ and any method other than `execute`.
   const tx = client.withSigner(maker).rfq.txFromJSON<bigint>(json);
-  const func = (tx.built?.operations[0] as { func?: xdr.HostFunction } | undefined)?.func;
-  if (!func || func.type !== "hostFunctionTypeInvokeContract" || func.invokeContract.functionName.toString() !== "execute") {
+  const { func, auth } = invokeOp(tx.built);
+  if (func.type !== "hostFunctionTypeInvokeContract" || func.invokeContract.args.length !== 2) {
     throw new Error("not an rfq.execute transaction");
   }
   const taker = Address.fromScVal(func.invokeContract.args[1]).toString();
+  if (quote.taker && quote.taker !== taker) throw new Error("quote is reserved for another taker");
   const expected = client.rfq.spec.funcArgsToScVals("execute", { quote: quoteFromJson(quote), taker });
   if (!func.invokeContract.args[0].equals(expected[0])) throw new Error("transaction does not match the quote");
+
+  // Simulate the same call from the taker's account to learn what the maker must authorize.
+  const draft = new TransactionBuilder(new Account(taker, "0"), {
+    fee: BASE_FEE,
+    networkPassphrase: client.deployment.networkPassphrase,
+  })
+    .addOperation(Operation.invokeHostFunction({ func, auth: [] }))
+    .setTimeout(30)
+    .build();
+  const sim = await client.server.simulateTransaction(draft);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`fill would fail: ${sim.error}`);
+  const allowed = (sim.result?.auth ?? []).filter((e) => inspectAuthEntry(e).address === maker.address).map(invocationXdr);
+  const requested = auth.filter((e) => inspectAuthEntry(e).address === maker.address).map(invocationXdr);
+  if (requested.length !== allowed.length || requested.some((x) => !allowed.includes(x))) {
+    throw new Error("transaction asks the maker to authorize something other than the quote");
+  }
+
   const latest = await client.server.getLatestLedger();
   await tx.signAuthEntries({
     address: maker.address,
@@ -107,3 +174,11 @@ export async function makerSign(client: KairosClient, maker: Signer, json: strin
   });
   return tx.toJSON();
 }
+
+function invokeOp(built: Transaction | undefined): { func: xdr.HostFunction; auth: xdr.SorobanAuthorizationEntry[] } {
+  const op = built?.operations[0] as Operation.InvokeHostFunction | undefined;
+  if (!op || built!.operations.length !== 1 || op.type !== "invokeHostFunction") throw new Error("not a contract call");
+  return { func: op.func, auth: op.auth ?? [] };
+}
+
+const invocationXdr = (e: xdr.SorobanAuthorizationEntry) => inspectAuthEntry(e).invocation.toXdr("base64");

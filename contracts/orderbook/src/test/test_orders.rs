@@ -184,3 +184,61 @@ fn purge_after_expiry_refunds_everyone() {
     assert_eq!(f.long(&b), 10 * ONE);
     assert_eq!(f.usdc.balance(&f.book.address), 0);
 }
+
+#[test]
+fn dust_cannot_rest() {
+    let f = Fixture::new();
+    f.book.set_min_notional(&(ONE / 10)); // 0.1 USDC
+    assert_eq!(f.book.min_notional(), ONE / 10);
+    let (b, s) = (f.trader(), f.trader());
+
+    // 0.03 * 3 = 0.09 USDC: too small to rest, as GTC or post-only.
+    assert_eq!(f.book.try_place_order(&b, &f.put, &Side::Buy, &(3 * CENT), &(3 * ONE), &TimeInForce::Gtc), Err(Ok(Error::OrderTooSmall.into())));
+    assert_eq!(
+        f.book.try_sell_to_open(&s, &f.put, &(3 * CENT), &(3 * ONE), &TimeInForce::PostOnly),
+        Err(Ok(Error::OrderTooSmall.into()))
+    );
+    // Exactly the floor rests.
+    let r = f.bid(&b, 5 * CENT, 2 * ONE);
+    assert_eq!(r.rested, 2 * ONE);
+
+    // A small IOC may still take liquidity.
+    let r2 = f.book.sell_to_open(&s, &f.put, &(5 * CENT), &ONE, &TimeInForce::Ioc);
+    assert_eq!(r2.filled, ONE);
+
+    // That left the bid at 1 option (0.05 USDC), below the floor: it is refunded, not kept.
+    assert_eq!(f.book.try_get_order(&r.order_id), Err(Ok(Error::OrderNotFound.into())));
+    assert_eq!(f.book.depth(&f.put, &Side::Buy, &10).len(), 0);
+    assert_eq!(f.spent(&b), 5 * CENT); // paid for the one option it bought
+    assert_eq!(f.long(&b), ONE);
+}
+
+#[test]
+fn dust_remainder_after_fills_is_dropped() {
+    let f = Fixture::new();
+    f.book.set_min_notional(&(ONE / 10));
+    let (m, t) = (f.trader(), f.trader());
+    f.ask(&m, 5 * CENT, 10 * ONE);
+    // Buys 10 and would rest 1 at 0.05 (0.05 USDC): the remainder is dropped.
+    let r = f.book.place_order(&t, &f.put, &Side::Buy, &(5 * CENT), &(11 * ONE), &TimeInForce::Gtc);
+    assert_eq!((r.filled, r.rested, r.order_id), (10 * ONE, 0, 0));
+    assert_eq!(f.book.user_orders(&t).len(), 0);
+}
+
+#[test]
+fn depth_tracks_partial_fills() {
+    let f = Fixture::new();
+    let (m, t) = (f.trader(), f.trader());
+    f.ask(&m, 5 * CENT, 10 * ONE);
+    f.book.place_order(&t, &f.put, &Side::Buy, &(5 * CENT), &(4 * ONE), &TimeInForce::Ioc);
+    let lvl = f.book.depth(&f.put, &Side::Sell, &1).get(0).unwrap();
+    assert_eq!((lvl.price, lvl.size, lvl.orders), (5 * CENT, 6 * ONE, 1));
+    assert_eq!(f.book.top(&f.put).ask_size, 6 * ONE);
+}
+
+#[test]
+fn only_admin_sets_min_notional() {
+    let f = Fixture::new();
+    f.env.mock_auths(&[]);
+    assert!(f.book.try_set_min_notional(&1).is_err());
+}

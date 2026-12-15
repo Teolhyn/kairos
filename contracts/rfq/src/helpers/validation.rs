@@ -35,7 +35,8 @@ pub fn validate(env: &Env, core: &OptionsCoreClient, quote: &Quote, taker: &Addr
         if leg.amount <= 0 {
             panic_with_error!(env, Error::InvalidAmount);
         }
-        if now >= core.get_series(&leg.series_id).expiry {
+        // `core.write` already refuses expired series; transfers do not.
+        if !leg.open && now >= core.get_series(&leg.series_id).expiry {
             panic_with_error!(env, Error::Expired);
         }
     }

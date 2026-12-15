@@ -1,4 +1,4 @@
-use kairos_shared::ttl::{INSTANCE_BUMP, INSTANCE_THRESHOLD};
+use kairos_shared::ttl::{INSTANCE_BUMP, INSTANCE_THRESHOLD, PERSISTENT_BUMP, PERSISTENT_THRESHOLD};
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
 #[contracttype]
@@ -11,6 +11,8 @@ pub enum DataKey {
     Stats,
     // temporary (outlives the longest quote)
     Used(Address, u64),
+    // persistent: a cancelled quote may name any future `valid_until`
+    Cancelled(Address, u64),
 }
 
 #[contracttype]
@@ -51,8 +53,18 @@ pub fn set_premium_tokens(env: &Env, v: &Vec<Address>) {
     env.storage().instance().set(&DataKey::PremiumTokens, v);
 }
 
+/// Filled (temporary entry: a filled quote expired within the hour) or
+/// cancelled (persistent: a signed quote may still be live far ahead, so its
+/// cancellation must not expire; archived entries are restored, never lost).
 pub fn is_used(env: &Env, maker: &Address, id: u64) -> bool {
     env.storage().temporary().has(&DataKey::Used(maker.clone(), id))
+        || env.storage().persistent().has(&DataKey::Cancelled(maker.clone(), id))
+}
+
+pub fn mark_cancelled(env: &Env, maker: &Address, id: u64) {
+    let key = DataKey::Cancelled(maker.clone(), id);
+    env.storage().persistent().set(&key, &true);
+    env.storage().persistent().extend_ttl(&key, PERSISTENT_THRESHOLD, PERSISTENT_BUMP);
 }
 
 pub fn mark_used(env: &Env, maker: &Address, id: u64) {

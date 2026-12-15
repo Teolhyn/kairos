@@ -5,7 +5,7 @@ use kairos_shared::{
 };
 use soroban_sdk::{contracttype, Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 
-use crate::types::{SeriesKey, SeriesTotals, UnderlyingConfig};
+use crate::types::{PriceSource, SeriesKey, SeriesTotals, UnderlyingConfig};
 
 /// Most series an account's position index tracks; beyond it balances are
 /// still correct, just not listed by `positions`.
@@ -30,6 +30,7 @@ pub enum DataKey {
     SeriesKey(SeriesKey),
     Totals(u32),
     Settlement(u32),
+    SeriesPriceSource(u32),
     Long(u32, Address),
     Short(u32, Address),
     WriterCollateral(u32, Address),
@@ -168,6 +169,14 @@ pub fn series(env: &Env, id: u32) -> Option<Series> {
 
 pub fn set_series(env: &Env, s: &Series) {
     set_p(env, &DataKey::Series(s.id), s);
+}
+
+pub fn price_source(env: &Env, id: u32) -> Option<PriceSource> {
+    get_p(env, &DataKey::SeriesPriceSource(id))
+}
+
+pub fn set_price_source(env: &Env, id: u32, p: &PriceSource) {
+    set_p(env, &DataKey::SeriesPriceSource(id), p);
 }
 
 pub fn series_by_key(env: &Env, key: &SeriesKey) -> Option<u32> {

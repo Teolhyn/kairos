@@ -52,12 +52,14 @@ The randomized invariant test in `contracts/integration-tests/tests/invariants.r
 - the core's token balances equal the tracked collateral;
 - any dust is bounded.
 
+That dust (the gap between what writers are debited, rounded up, and what holders are paid, rounded down) is at most a stroop per position. It stays in the core and nothing sweeps it.
+
 ## Off-chain services
 
 The relay (`apps/relay`) is a convenience. The protocol does not depend on it.
 
 - **Market snapshot:** one request returns every series with its book top, fair value and Greeks.
-- **RFQ desk:** the demo maker prices with Black-Scholes, applies a 4% spread, keeps quotes for 45 s, and checks that the transaction it signs matches its quote exactly.
+- **RFQ desk:** the demo maker prices with Black-Scholes, applies a 4% spread and keeps quotes for 45 s. Before signing, it re-simulates the taker's transaction itself and refuses unless every authorization asked of the maker is exactly what its own quote requires. The taker, in turn, takes only the maker's signed entry from the reply and places it in its own transaction, so neither side signs anything the other built blindly.
 - **Keeper:** lists daily and weekly strike ladders, settles expired series, purges expired orders, and settles and rolls vaults.
 - **Faucet:** sends test USDC, BTC and ETH.
 

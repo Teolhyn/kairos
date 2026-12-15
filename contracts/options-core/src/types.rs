@@ -18,6 +18,15 @@ pub struct UnderlyingConfig {
     pub enabled: bool,
 }
 
+/// The price source a series settles against, fixed when it is listed so a
+/// later `set_underlying` cannot change how a live series settles.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceSource {
+    pub oracle: Address,
+    pub oracle_asset: Asset,
+}
+
 /// Natural key used to reject duplicate listings.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

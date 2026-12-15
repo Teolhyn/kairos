@@ -90,3 +90,26 @@ fn batch_listing_skips_duplicates() {
         Err(Ok(Error::InvalidStrikes.into()))
     );
 }
+
+#[test]
+fn expiry_must_sit_on_an_oracle_record() {
+    let f = Fixture::new();
+    // The mock oracle has 300s records; EXPIRY is aligned, EXPIRY + 60 is not.
+    assert_eq!(
+        f.core.try_create_series(&f.admin, &f.sym("XLM"), &OptionKind::Call, &ONE, &0, &(EXPIRY + 60)),
+        Err(Ok(Error::InvalidExpiry.into()))
+    );
+}
+
+#[test]
+fn unusable_underlyings_are_rejected() {
+    let f = Fixture::new();
+    let good: UnderlyingConfig = f.core.underlyings().get(0).unwrap();
+    let bad_age = UnderlyingConfig { max_price_age: 0, ..good.clone() };
+    assert_eq!(f.core.try_set_underlying(&bad_age), Err(Ok(Error::InvalidUnderlying.into())));
+    // The core itself is no oracle and no token.
+    let bad_oracle = UnderlyingConfig { oracle: f.core.address.clone(), ..good.clone() };
+    assert_eq!(f.core.try_set_underlying(&bad_oracle), Err(Ok(Error::InvalidUnderlying.into())));
+    let bad_token = UnderlyingConfig { token: f.core.address.clone(), ..good };
+    assert_eq!(f.core.try_set_underlying(&bad_token), Err(Ok(Error::InvalidUnderlying.into())));
+}

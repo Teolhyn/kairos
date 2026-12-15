@@ -51,4 +51,8 @@ pub enum Error {
     InvalidPrice = 22,
     /// Sender and recipient are the same.
     SelfTransfer = 23,
+    /// The oracle has a price for the expiry: settle through `settle_series`.
+    OraclePriceAvailable = 24,
+    /// The underlying config is unusable (token decimals, price age or oracle).
+    InvalidUnderlying = 25,
 }

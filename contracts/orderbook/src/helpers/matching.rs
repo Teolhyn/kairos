@@ -49,7 +49,7 @@ mod tests {
     fn entries(env: &Env, prices: &[i128]) -> Vec<BookEntry> {
         let mut v = vec![env];
         for (i, p) in prices.iter().enumerate() {
-            v.push_back(BookEntry { price: *p, id: i as u64 + 1 });
+            v.push_back(BookEntry { price: *p, id: i as u64 + 1, size: 1 });
         }
         v
     }

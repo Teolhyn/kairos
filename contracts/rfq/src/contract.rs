@@ -69,7 +69,7 @@ impl Rfq {
         if storage::is_used(&env, &maker, quote_id) {
             panic_with_error!(&env, Error::QuoteUsed);
         }
-        storage::mark_used(&env, &maker, quote_id);
+        storage::mark_cancelled(&env, &maker, quote_id);
         events::QuoteCancelled { maker, quote_id }.publish(&env);
     }
 

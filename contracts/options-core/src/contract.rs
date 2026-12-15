@@ -1,6 +1,7 @@
 //! Public entrypoints. Each one authenticates, validates, delegates to
 //! `helpers`, moves tokens and emits one event.
 use kairos_shared::{
+    interfaces::PriceOracleClient,
     math::{self, Rounding},
     types::{FeeConfig, OptionKind, Series, Settlement},
 };
@@ -13,7 +14,7 @@ use crate::{
     events,
     helpers::{access, ledger, oracle, validation},
     storage,
-    types::{Position, SeriesKey, SeriesSpec, SeriesTotals, UnderlyingConfig},
+    types::{Position, PriceSource, SeriesKey, SeriesSpec, SeriesTotals, UnderlyingConfig},
 };
 
 /// After this long past expiry without an oracle price, the admin may fix
@@ -40,7 +41,9 @@ fn list(env: &Env, spec: &SeriesSpec) -> u32 {
     if !cfg.enabled {
         panic_with_error!(env, Error::UnderlyingDisabled);
     }
-    validation::validate_listing(env, spec.kind, spec.strike, spec.strike2, spec.expiry);
+    let resolution = oracle::resolution(&PriceOracleClient::new(env, &cfg.oracle));
+    validation::validate_listing(env, spec.kind, spec.strike, spec.strike2, spec.expiry, resolution);
+    let source = PriceSource { oracle: cfg.oracle.clone(), oracle_asset: cfg.oracle_asset.clone() };
     let collateral_token = match spec.kind {
         OptionKind::Call => cfg.token,
         _ => storage::usdc(env),
@@ -56,6 +59,7 @@ fn list(env: &Env, spec: &SeriesSpec) -> u32 {
         collateral_token,
     };
     storage::set_series(env, &series);
+    storage::set_price_source(env, id, &source);
     storage::set_series_key(env, &OptionsCore::series_key(spec), id);
     storage::bump_instance(env);
     events::SeriesCreated {
@@ -150,8 +154,10 @@ impl OptionsCore {
     }
 
     /// Adds or updates an underlying.
+    /// Series already listed keep the oracle they were listed with.
     pub fn set_underlying(env: Env, config: UnderlyingConfig) {
         access::require_admin(&env);
+        validation::validate_underlying(&env, &config);
         storage::set_underlying(&env, &config);
         storage::bump_instance(&env);
         events::UnderlyingSet {
@@ -228,6 +234,7 @@ impl OptionsCore {
             &collateral,
         );
         ledger::mint(&env, series_id, &writer, &long_to, amount, collateral);
+        storage::bump_instance(&env);
         events::Written { series_id, writer, long_to, amount, collateral }.publish(&env);
         collateral
     }
@@ -243,6 +250,7 @@ impl OptionsCore {
         }
         validation::load_series(&env, series_id);
         ledger::move_long(&env, series_id, &from, &to, amount);
+        storage::bump_instance(&env);
         events::Transferred { series_id, from, to, amount }.publish(&env);
     }
 
@@ -266,6 +274,7 @@ impl OptionsCore {
         ledger::burn_long(&env, series_id, &owner, amount);
         ledger::burn_short(&env, series_id, &owner, amount, released, released);
         storage::unindex_if_empty(&env, &owner, series_id);
+        storage::bump_instance(&env);
         token::TokenClient::new(&env, &s.collateral_token).transfer(
             &env.current_contract_address(),
             &owner,
@@ -285,16 +294,17 @@ impl OptionsCore {
         if storage::settlement(&env, series_id).is_some() {
             panic_with_error!(&env, Error::AlreadySettled);
         }
-        let cfg = oracle::config(&env, &s.underlying);
-        let price = oracle::price_at(&env, &cfg, s.expiry);
+        let price = oracle::price_at(&env, &oracle::source(&env, &s), s.expiry);
         let settlement = Settlement { price, settled_at: now(&env), manual: false };
         storage::set_settlement(&env, series_id, &settlement);
+        storage::bump_instance(&env);
         events::SeriesSettled { series_id, price, manual: false }.publish(&env);
         settlement
     }
 
     /// Admin fallback when the oracle has no record for the expiry. Only
-    /// allowed `MANUAL_SETTLEMENT_GRACE` after expiry.
+    /// allowed `MANUAL_SETTLEMENT_GRACE` after expiry, and only while the
+    /// series' oracle still has no usable price for it.
     pub fn set_settlement_price(env: Env, series_id: u32, price: i128) -> Settlement {
         access::require_admin(&env);
         let s = validation::load_series(&env, series_id);
@@ -306,6 +316,9 @@ impl OptionsCore {
         }
         if price <= 0 {
             panic_with_error!(&env, Error::InvalidPrice);
+        }
+        if oracle::try_price_at(&env, &oracle::source(&env, &s), s.expiry).is_some() {
+            panic_with_error!(&env, Error::OraclePriceAvailable);
         }
         let settlement = Settlement { price, settled_at: now(&env), manual: true };
         storage::set_settlement(&env, series_id, &settlement);
@@ -332,6 +345,7 @@ impl OptionsCore {
         ledger::burn_long(&env, series_id, &holder, amount);
         ledger::pay_out(&env, series_id, gross);
         storage::unindex_if_empty(&env, &holder, series_id);
+        storage::bump_instance(&env);
         let tok = token::TokenClient::new(&env, &s.collateral_token);
         let this = env.current_contract_address();
         if net > 0 {
@@ -361,6 +375,7 @@ impl OptionsCore {
 
         ledger::burn_short(&env, series_id, &writer, amount, collateral, returned);
         storage::unindex_if_empty(&env, &writer, series_id);
+        storage::bump_instance(&env);
         if returned > 0 {
             token::TokenClient::new(&env, &s.collateral_token).transfer(
                 &env.current_contract_address(),
@@ -438,6 +453,11 @@ impl OptionsCore {
 
     pub fn totals(env: Env, series_id: u32) -> SeriesTotals {
         storage::totals(&env, series_id)
+    }
+
+    /// The oracle and asset the series settles against.
+    pub fn price_source(env: Env, series_id: u32) -> PriceSource {
+        oracle::source(&env, &validation::load_series(&env, series_id))
     }
 
     pub fn settlement(env: Env, series_id: u32) -> Option<Settlement> {

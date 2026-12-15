@@ -26,4 +26,4 @@ mod test;
 
 pub use contract::{OptionsCore, OptionsCoreClient};
 pub use errors::Error;
-pub use types::{Position, SeriesSpec, SeriesTotals, UnderlyingConfig};
+pub use types::{Position, PriceSource, SeriesSpec, SeriesTotals, UnderlyingConfig};

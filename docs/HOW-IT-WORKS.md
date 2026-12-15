@@ -22,7 +22,7 @@ Writers lock the maximum the option can ever pay out. That means **nobody can be
 1. **Listing.** The keeper lists strike ladders: two daily expiries and the next Friday, all at 08:00 UTC, with strikes about 5% apart around spot.
 2. **Writing.** Writing an option locks the writer's collateral. It mints a *long* to whoever buys and a *short* to the writer. You can write and sell in a single transaction (`sell_to_open`), and you can buy back and close an option before expiry to unlock collateral.
 3. **Trading.** You can trade on the order book or through RFQ (see below). Longs are freely transferable.
-4. **Settlement.** After expiry, anyone can call `settle_series`. The core reads the Reflector oracle price recorded for the expiry's 5-minute bucket and fixes it forever.
+4. **Settlement.** After expiry, anyone can call `settle_series`. The core reads the price that the series' oracle recorded for the expiry's 5-minute bucket and fixes it forever. The oracle is recorded when the series is listed, and expiries must sit on a bucket boundary, so the settlement price cannot be known while the series still trades.
 5. **Payout.** Holders call `redeem` to receive the intrinsic value minus the 0.10% settlement fee. Writers call `settle_short` to get back their collateral minus whatever the longs are owed.
 
 ## Two ways to trade
@@ -36,6 +36,7 @@ The venue has one fully on-chain limit order book per series, with **price-time 
 - Orders can be good-till-cancelled, immediate-or-cancel, or post-only.
 - Self-trades cancel the resting order instead of filling.
 - One transaction touches at most 16 resting orders, so gas stays predictable.
+- A resting order must be worth at least 0.1 USDC of premium (admin-set `min_notional`). Smaller orders can still take liquidity but cannot rest. A resting order that partial fills leave below the minimum is refunded, so dust cannot clog the book.
 - Makers pay nothing. Takers pay 0.30% of the premium.
 
 ### RFQ (request for quote)

@@ -6,6 +6,7 @@ use soroban_sdk::{contract, contractimpl, panic_with_error, Address, BytesN, Con
 
 use crate::{
     errors::Error,
+    events,
     helpers::{engine, matching},
     storage,
     types::{Level, Order, PlaceResult, SeriesStats, TimeInForce, Top, VenueStats},
@@ -105,6 +106,16 @@ impl OrderBook {
         engine::purge(&env, series_id, max.min(MAX_VIEW))
     }
 
+    /// Sets the smallest premium value (USDC, 7 decimals) an order may rest with.
+    pub fn set_min_notional(env: Env, min_notional: i128) {
+        storage::admin(&env).require_auth();
+        if min_notional < 0 {
+            panic_with_error!(&env, Error::InvalidSize);
+        }
+        storage::set_min_notional(&env, min_notional);
+        events::MinNotionalSet { min_notional }.publish(&env);
+    }
+
     pub fn upgrade(env: Env, wasm_hash: BytesN<32>) {
         storage::admin(&env).require_auth();
         env.deployer().update_current_contract(ContractExecutable::Wasm(wasm_hash));
@@ -118,6 +129,10 @@ impl OrderBook {
 
     pub fn core(env: Env) -> Address {
         storage::core(&env)
+    }
+
+    pub fn min_notional(env: Env) -> i128 {
+        storage::min_notional(&env)
     }
 
     pub fn get_order(env: Env, order_id: u64) -> Order {
@@ -137,15 +152,14 @@ impl OrderBook {
     pub fn depth(env: Env, series_id: u32, side: Side, levels: u32) -> Vec<Level> {
         let mut out: Vec<Level> = Vec::new(&env);
         for e in storage::book(&env, series_id, side).iter() {
-            let size = load(&env, e.id).size;
             match out.last() {
                 Some(mut l) if l.price == e.price => {
-                    l.size += size;
+                    l.size += e.size;
                     l.orders += 1;
                     out.set(out.len() - 1, l);
                 }
                 _ if out.len() >= levels.min(MAX_VIEW) => break,
-                _ => out.push_back(Level { price: e.price, size, orders: 1 }),
+                _ => out.push_back(Level { price: e.price, size: e.size, orders: 1 }),
             }
         }
         out

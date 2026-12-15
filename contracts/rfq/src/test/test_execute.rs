@@ -140,3 +140,15 @@ fn premium_token_allowlist_admin() {
     f.rfq.set_premium_token(&f.xlm.address, &false);
     assert_eq!(f.rfq.premium_tokens().len(), 1);
 }
+
+#[test]
+fn cancellation_outlives_the_fill_nonce() {
+    let f = Fixture::new();
+    f.rfq.cancel_quote(&f.maker, &7);
+    // Long after a fill nonce would have expired, the cancellation still holds.
+    f.env.ledger().with_mut(|l| {
+        l.sequence_number += 30 * 17_280;
+        l.timestamp += 30 * 86_400 - 86_400;
+    });
+    assert!(f.rfq.is_used(&f.maker, &7));
+}

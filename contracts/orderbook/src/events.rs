@@ -41,3 +41,9 @@ pub struct Trade {
     pub size: i128,
     pub premium: i128,
 }
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MinNotionalSet {
+    pub min_notional: i128,
+}

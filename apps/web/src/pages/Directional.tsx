@@ -32,7 +32,12 @@ export default function Directional() {
   );
   const expiries = [...new Set(spreads.map((s) => s.expiry))].sort((a, b) => a - b);
   const exp = expiry && expiries.includes(expiry) ? expiry : expiries[0];
-  const candidates = spreads.filter((s) => s.expiry === exp).sort((a, b) => a.strike - b.strike);
+  // Listed in the direction of the move: bull ranges climb, bear ranges fall.
+  const candidates = spreads
+    .filter((s) => s.expiry === exp)
+    .sort((a, b) => (dir === "up" ? a.strike - b.strike : b.strike2 - a.strike2));
+  /** A spread's range as the move it pays on: where profit starts → where it is maxed. */
+  const legs = (c: { strike: number; strike2: number }) => (dir === "up" ? [c.strike, c.strike2] : [c.strike2, c.strike]);
   // Default: the spread with the best payout ratio that is still near the money.
   const suggested = candidates.reduce<SeriesView | undefined>((best, s) => {
     const ratio = (s.strike2 - s.strike) / Math.max(s.fair, 1e-9);
@@ -77,7 +82,7 @@ export default function Directional() {
       async () => {
         const json = await prepareFill(client, quote.quote);
         const { tx } = await relay.sign(quote.quote.id, json);
-        return submitFill(client, tx);
+        return submitFill(client, json, tx, quote.quote);
       },
       () => "Position opened · see Portfolio",
     );
@@ -131,7 +136,7 @@ export default function Directional() {
             <select value={s?.id ?? ""} onChange={(e) => (setPick(Number(e.target.value)), setQuote(undefined))}>
               {candidates.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {fmtStrike(c.strike)} → {fmtStrike(c.strike2)} {c.id === suggested?.id ? "· suggested" : ""}
+                  {fmtStrike(legs(c)[0])} → {fmtStrike(legs(c)[1])} {c.id === suggested?.id ? "· suggested" : ""}
                 </option>
               ))}
             </select>
@@ -207,7 +212,7 @@ export default function Directional() {
             <div className="panel-h">
               <span>{s.name}</span>
               <span>
-                {nf(qty, 4)} spreads · {pct(s.strike / spot - 1)} / {pct(s.strike2 / spot - 1)} from spot
+                {nf(qty, 4)} spreads · {pct(legs(s)[0] / spot - 1)} → {pct(legs(s)[1] / spot - 1)} from spot
               </span>
             </div>
             <div className="dir-numbers">

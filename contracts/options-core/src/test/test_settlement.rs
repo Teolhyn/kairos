@@ -141,3 +141,34 @@ fn solvency_with_many_participants() {
     assert!((0..=24).contains(&dust), "dust = {dust}");
     assert_eq!(f.core.totals(&id).collateral, dust);
 }
+
+#[test]
+fn listed_series_keep_their_oracle() {
+    use mock_oracle::{MockOracle, MockOracleClient};
+    use kairos_shared::types::Asset;
+    let f = Fixture::new();
+    let id = f.series("XLM", OptionKind::Call, ONE / 4, 0);
+    // The admin points XLM at a different oracle after listing...
+    let other = MockOracleClient::new(&f.env, &f.env.register(MockOracle, (f.admin.clone(), 14u32, 300u32)));
+    let mut cfg = f.core.underlyings().get(0).unwrap();
+    cfg.oracle = other.address.clone();
+    f.core.set_underlying(&cfg);
+    f.warp(EXPIRY);
+    other.set_price(&Asset::Other(f.sym("XLM")), &(100 * ONE * 10_000_000), &EXPIRY);
+    f.set_price("XLM", ONE / 2);
+    // ...but the series still settles against the oracle it was listed with.
+    assert_eq!(f.core.price_source(&id).oracle, f.oracle.address);
+    assert_eq!(f.core.settle_series(&id).price, ONE / 2);
+}
+
+#[test]
+fn manual_price_refused_once_the_oracle_has_one() {
+    let f = Fixture::new();
+    let id = f.series("XLM", OptionKind::Call, ONE / 4, 0);
+    f.warp(EXPIRY);
+    f.set_price("XLM", ONE / 2); // the expiry record exists, but nobody settled
+    f.warp(EXPIRY + MANUAL_SETTLEMENT_GRACE);
+    f.set_price("XLM", ONE); // keep spot fresh; irrelevant to settlement
+    assert_eq!(f.core.try_set_settlement_price(&id, &(9 * ONE)), Err(Ok(Error::OraclePriceAvailable.into())));
+    assert_eq!(f.core.settle_series(&id).price, ONE / 2);
+}

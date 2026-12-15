@@ -31,13 +31,15 @@ pub struct Order {
     pub created_at: u64,
 }
 
-/// Compact book entry: price is stored inline so matching and insertion
-/// never load orders that are not touched.
+/// Compact book entry: price and remaining size are stored inline so
+/// matching, insertion and depth views never load orders they do not touch.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BookEntry {
     pub price: i128,
     pub id: u64,
+    /// Mirrors the order's remaining size.
+    pub size: i128,
 }
 
 /// Outcome of `place_order`.

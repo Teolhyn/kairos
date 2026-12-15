@@ -5,9 +5,9 @@
   "friendbotUrl": "https://friendbot.stellar.org",
   "relayUrl": "http://localhost:8790",
   "contracts": {
-    "core": "CA2ESVWMHUV7ZHNAMEY3BOO4JHLRIUYZKZP4DKDIJGWQGAQKRZXF47NM",
-    "orderbook": "CBF442SWIMQIF3NFUDCJ7S5N7H7IHSUECNTEPXNLQ4BYTQ6SXK5HI2CG",
-    "rfq": "CDZTUVK7YKUAMO3WPF4Y5H2E5UOTADEZY73M3H3RYIIA6TJJCC5FSVJI"
+    "core": "CDHZGCFKDV3WWVFQJI5XR6VHBHQRQUET74EHKT2ZKM5HZ2NSKCLGHRYF",
+    "orderbook": "CDBBRFZSQ4NCUVMORKUUAF6KUWSTELAWLBCQDFB2FJTPAJY7LZARVXCZ",
+    "rfq": "CCV7EZ6K3IRTGQC4NCSO2ZYQI2VEXJU7RHQKCOZW6Y7N3P4OW2UCUDFO"
   },
   "oracle": {
     "kind": "reflector",
@@ -46,21 +46,21 @@
   ],
   "vaults": [
     {
-      "id": "CCHH7CUVIHYNHBB4OXH5EQXKM2XAED6KPVBGWS6TZD2763JMJ6U5A4T2",
+      "id": "CAHAJEO7LHJTPHXM2KYVEUOQSH4FPEVZHPI5L25HYSJTAFXJQPUUHN4E",
       "name": "XLM Covered Call",
       "underlying": "XLM",
       "strategy": "call",
       "asset": "XLM"
     },
     {
-      "id": "CDTZWZZQNHTSNVZTIPDFUJX3SQPL4NQIJTQ5VWCRNOOOCZN2N7IOC3KI",
+      "id": "CCVDNKWLN2KZU6YOTAY55TNHMYPXCGJMJ33UNWRSERDHAUEWUT3UP4XT",
       "name": "ETH Covered Call",
       "underlying": "ETH",
       "strategy": "call",
       "asset": "ETH"
     },
     {
-      "id": "CANXCOG2TMGW6Y2BHCSOF64MNWSLVFJLEJZR6Z4SE7KNSQVTQAQD5TYV",
+      "id": "CBPHMFBB7U65MAIRC3RSOWGWVKZR3IHVGGUTH4U6YZD6KMCJ3M5DR3PL",
       "name": "BTC Cash-Secured Put",
       "underlying": "BTC",
       "strategy": "put",

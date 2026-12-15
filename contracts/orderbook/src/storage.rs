@@ -16,6 +16,7 @@ pub enum DataKey {
     Usdc,
     NextOrderId,
     Stats,
+    MinNotional,
     // persistent
     Order(u64),
     Book(u32, Side),
@@ -65,6 +66,17 @@ pub fn init(env: &Env, admin: &Address, core: &Address, usdc: &Address) {
     s.set(&DataKey::Admin, admin);
     s.set(&DataKey::Core, core);
     s.set(&DataKey::Usdc, usdc);
+}
+
+/// Smallest premium value (USDC, 7 decimals) a resting order may have: 0.1 USDC.
+pub const DEFAULT_MIN_NOTIONAL: i128 = 1_000_000;
+
+pub fn min_notional(env: &Env) -> i128 {
+    env.storage().instance().get(&DataKey::MinNotional).unwrap_or(DEFAULT_MIN_NOTIONAL)
+}
+
+pub fn set_min_notional(env: &Env, v: i128) {
+    env.storage().instance().set(&DataKey::MinNotional, &v);
 }
 
 pub fn next_order_id(env: &Env) -> u64 {

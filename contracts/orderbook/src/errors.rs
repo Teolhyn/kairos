@@ -26,4 +26,6 @@ pub enum Error {
     Paused = 10,
     /// Arithmetic overflow.
     MathOverflow = 11,
+    /// A resting order's premium value would be below the minimum.
+    OrderTooSmall = 12,
 }

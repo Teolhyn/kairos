@@ -356,7 +356,7 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
       async () => {
         const json = await prepareFill(client, quote.quote);
         const { tx } = await relay.sign(quote.quote.id, json);
-        return submitFill(client, tx);
+        return submitFill(client, json, tx, quote.quote);
       },
       () => "Filled. The position is in your portfolio.",
     );

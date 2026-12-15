@@ -57,6 +57,8 @@ impl Fixture {
         });
         let book = OrderBookClient::new(&env, &env.register(OrderBook, (admin.clone(), core.address.clone())));
         let put = core.create_series(&admin, &sym, &OptionKind::Put, &(ONE / 5), &0, &EXPIRY);
+        // Most tests trade tiny sizes; the dust floor has its own tests.
+        book.set_min_notional(&0);
         Fixture { env, admin, treasury, core, book, usdc, put }
     }
 

@@ -4,7 +4,10 @@ import { deployment, keys, reader, server } from "./env.js";
 
 const DRIP: Record<string, string> = { USDC: "25000", BTC: "0.5", ETH: "5" };
 const COOLDOWN_MS = 60 * 60 * 1000;
+/** Drips per hour across all addresses: new addresses are free to make, so the per-address cooldown alone limits nothing. */
+const GLOBAL_PER_HOUR = 120;
 const last = new Map<string, number>();
+let recent: number[] = [];
 
 export class FaucetError extends Error {
   constructor(
@@ -20,6 +23,8 @@ export async function drip(address: string): Promise<{ hash: string; amounts: Re
   if (!/^G[A-Z2-7]{55}$/.test(address)) throw new FaucetError("invalid account address", 400);
   const prev = last.get(address) ?? 0;
   if (Date.now() - prev < COOLDOWN_MS) throw new FaucetError("one drip per hour", 429);
+  recent = recent.filter((t) => Date.now() - t < COOLDOWN_MS);
+  if (recent.length >= GLOBAL_PER_HOUR) throw new FaucetError("faucet is busy, try again later", 429);
   const missing = await reader.missingTrustlines(address);
   if (missing.length) throw new FaucetError("add trustlines first", 409, missing);
 
@@ -36,5 +41,7 @@ export async function drip(address: string): Promise<{ hash: string; amounts: Re
   if (sent.status === "ERROR") throw new Error("faucet payment failed");
   await server.pollTransaction(sent.hash);
   last.set(address, Date.now());
+  recent.push(Date.now());
+  for (const [a, t] of last) if (Date.now() - t >= COOLDOWN_MS) last.delete(a);
   return { hash: sent.hash, amounts: DRIP };
 }

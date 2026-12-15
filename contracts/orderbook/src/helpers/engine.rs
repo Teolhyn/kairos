@@ -38,6 +38,11 @@ fn usdc(env: &Env) -> token::TokenClient<'_> {
 /// (maker, order id, price, size, premium)
 type Fill = (Address, u64, i128, i128, i128);
 
+/// Premium value of `size` options at `price`, rounded down.
+fn notional(env: &Env, price: i128, size: i128) -> i128 {
+    math::premium(price, size, Rounding::Down).unwrap_or_else(|| overflow(env))
+}
+
 /// Matches an incoming order and rests any remainder (per `tif`).
 /// The caller has already authenticated `owner` and validated the inputs.
 pub fn place(
@@ -59,6 +64,7 @@ pub fn place(
     }
 
     // ---- 1. match (storage only) ---------------------------------------
+    let min_notional = storage::min_notional(env);
     let mut remaining = size;
     let mut fills: Vec<Fill> = Vec::new(env);
     let mut steps = 0;
@@ -90,9 +96,13 @@ pub fn place(
         fills.push_back((maker.owner.clone(), maker.id, maker.price, q, premium));
         if maker.size == 0 {
             forget(env, &maker);
+        } else if notional(env, maker.price, maker.size) < min_notional {
+            // A remainder too small to rest would only clog the book: refund it.
+            release(env, &maker);
+            forget(env, &maker);
         } else {
             storage::set_order(env, &maker);
-            book.push_front(top);
+            book.push_front(BookEntry { size: maker.size, ..top });
         }
     }
     storage::set_book(env, sid, opp, &book);
@@ -107,7 +117,15 @@ pub fn place(
 
     // A GTC remainder rests only if it no longer crosses (the fill cap may
     // have stopped matching early); otherwise it is dropped like an IOC.
-    let rested = if tif != TimeInForce::Ioc && remaining > 0 && !top_crosses(&book) { remaining } else { 0 };
+    let mut rested = if tif != TimeInForce::Ioc && remaining > 0 && !top_crosses(&book) { remaining } else { 0 };
+    // Dust may trade but not rest: an order that would only rest is rejected,
+    // a dust remainder after fills is dropped like an IOC.
+    if rested > 0 && notional(env, price, rested) < min_notional {
+        if filled == 0 {
+            panic_with_error!(env, Error::OrderTooSmall);
+        }
+        rested = 0;
+    }
     let rest_escrow = match side {
         Side::Buy if rested > 0 => math::premium(price, rested, Rounding::Up).unwrap_or_else(|| overflow(env)),
         _ => 0,
@@ -191,7 +209,7 @@ fn rest(env: &Env, owner: &Address, sid: u32, side: Side, price: i128, size: i12
         created_at: env.ledger().timestamp(),
     };
     storage::set_order(env, &order);
-    entries.insert(insert_index(&entries, side, price), BookEntry { price, id });
+    entries.insert(insert_index(&entries, side, price), BookEntry { price, id, size });
     storage::set_book(env, sid, side, &entries);
     mine.push_back(id);
     storage::set_user_orders(env, owner, &mine);

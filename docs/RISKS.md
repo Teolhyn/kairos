@@ -6,14 +6,15 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 
 - **Full collateralization.** Every long is backed by the most it can ever pay out, held in `options-core`. Rounding always favours the pool: holders' payouts round down and writers' deductions round up. A randomized invariant test checks `collateral ≥ payouts` and `longs == shorts` across thousands of operations.
 - **Exits stay open.** A pause stops new writing, listing and matching. It never stops closing, transfers, escrow refunds, settlement or redemption.
-- **Quotes can't be altered or replayed.** The maker authorizes `execute` with the exact quote as its argument, and each `(maker, id)` fills at most once.
+- **Quotes can't be altered or replayed.** The maker authorizes `execute` with the exact quote as its argument, and each `(maker, id)` fills at most once. A cancelled quote stays cancelled for good, whatever its `valid_until`.
+- **Fixed price source.** Each series settles against the oracle it was listed with, at an expiry aligned to that oracle's records.
 - **Vault guards.** Every roll checks the strike against oracle spot (at least 3% out of the money), the expiry window, the minimum premium and the series' collateral token.
 
 ## What you trust
 
 | Party | Can | Cannot |
 |---|---|---|
-| Admin | Set fees within the caps, add underlyings, upgrade contracts, set a settlement price **24h after expiry if the oracle has none** | Move user funds, change a fixed settlement price, exceed the fee caps |
+| Admin | Set fees within the caps, add or reconfigure underlyings (new series only), upgrade contracts, set a settlement price **24h after expiry, only while the series' oracle has no price for it** | Change a fixed settlement price, redirect a listed series to another oracle, exceed the fee caps. **An upgrade can replace any contract's code, so until upgrades sit behind a multisig and timelock the admin can, in effect, move user funds.** |
 | Guardian | Pause new activity | Unpause, or block exits |
 | Keeper | List series, choose vault strikes within the guards, accept quotes | Withdraw vault assets, sell options outside the guards |
 | Reflector oracle | Determine the settlement price | n/a |
