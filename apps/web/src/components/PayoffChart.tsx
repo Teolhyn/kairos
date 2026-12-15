@@ -16,7 +16,6 @@ export interface PayoffChartProps {
   /** Fixed y-range; computed from the curve when omitted. */
   yRange?: [number, number];
   format?: (n: number) => string;
-  theme?: "light" | "dark";
 }
 
 const N = 120;
@@ -35,7 +34,6 @@ export function PayoffChart({
   animate = false,
   yRange,
   format = (n) => n.toFixed(2),
-  theme = "light",
 }: PayoffChartProps) {
   const target = sample(pnl, lo, hi);
   const [ys, setYs] = useState(target);
@@ -87,13 +85,14 @@ export function PayoffChart({
   const line = ys.map((v, i) => `${i ? "L" : "M"}${xs[i].toFixed(1)},${Y(v).toFixed(1)}`).join("");
   const zero = Y(0);
   const area = `${line}L${xs[N - 1].toFixed(1)},${zero.toFixed(1)}L${xs[0].toFixed(1)},${zero.toFixed(1)}Z`;
-  const ink = theme === "dark" ? "var(--d-ink)" : "var(--ink)";
-  const rule = theme === "dark" ? "var(--d-rule)" : "var(--rule)";
-  const muted = theme === "dark" ? "var(--d-muted)" : "var(--muted)";
+  // Theme colours come from the surrounding light or dark palette.
+  const ink = "var(--foreground)";
+  const rule = "var(--grid)";
+  const muted = "var(--muted-foreground)";
   const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
 
   return (
-    <svg ref={box} className="payoff" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Profit and loss at expiry">
+    <svg ref={box} className="block h-auto w-full overflow-visible" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Profit and loss at expiry">
       <defs>
         <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="6" stroke={muted} strokeWidth="1" opacity="0.35" />
@@ -108,31 +107,31 @@ export function PayoffChart({
       {ticks.map((t, i) => (
         <g key={t}>
           <line x1={X(t)} x2={X(t)} y1={pad.t} y2={H - pad.b} stroke={rule} strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <text x={X(t)} y={H - 8} fill={muted} className="payoff-tick" textAnchor={i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle"}>
+          <text x={X(t)} y={H - 8} fill={muted} fontSize={11} textAnchor={i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle"}>
             {format(t)}
           </text>
         </g>
       ))}
-      <path d={area} fill="var(--signal)" opacity="0.10" clipPath={`url(#${hatch}-pos)`} />
+      <path d={area} fill="var(--profit, var(--signal))" style={{ opacity: "var(--profit-opacity)" }} clipPath={`url(#${hatch}-pos)`} />
       <path d={area} fill={`url(#${hatch})`} clipPath={`url(#${hatch}-neg)`} />
       <line x1={pad.l} x2={W - pad.r} y1={zero} y2={zero} stroke={ink} strokeWidth="1" vectorEffect="non-scaling-stroke" />
       {marks.map((m) => (
         <g key={m.label + m.at}>
           <line x1={X(m.at)} x2={X(m.at)} y1={pad.t} y2={H - pad.b} stroke={ink} strokeDasharray="2 4" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <text x={X(m.at) + 4} y={pad.t + 10} fill={muted} className="payoff-tick">
+          <text x={X(m.at) + 4} y={pad.t + 10} fill={muted} fontSize={11}>
             {m.label}
           </text>
         </g>
       ))}
       {spot !== undefined && spot >= lo && spot <= hi && (
         <g>
-          <line x1={X(spot)} x2={X(spot)} y1={pad.t} y2={H - pad.b} stroke="var(--signal)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <text x={X(spot) + 4} y={H - pad.b - 6} fill="var(--signal)" className="payoff-tick">
+          <line x1={X(spot)} x2={X(spot)} y1={pad.t} y2={H - pad.b} stroke="var(--curve)" strokeWidth="1" opacity="0.55" vectorEffect="non-scaling-stroke" />
+          <text x={X(spot) + 4} y={H - pad.b - 6} fill={muted} fontSize={11}>
             spot
           </text>
         </g>
       )}
-      <path d={line} fill="none" stroke="var(--signal)" strokeWidth="2.25" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="var(--curve)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   );
 }

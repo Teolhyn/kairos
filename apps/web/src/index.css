@@ -1,0 +1,395 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Kairos palettes. Every palette has a paper side (landing, docs) and an
+ * app side (.dark). The default is "rose"; <html data-palette="..."> swaps
+ * in the others so they can be compared side by side.
+ *
+ *   rose       Lavender blush paper, gunmetal ink, smoky rose as the accent.
+ *              Fraunces (soft) headings, Montserrat text.
+ *   original   The first Kairos: warm paper, ink, signal orange.
+ *   starlight  Cool graph paper, navy, starlight yellow; Archivo wide.
+ *   wisteria   Black everywhere, white text, wisteria blue and bubblegum
+ *              pink (blue for the curve and bids, pink for actions and asks);
+ *              Unbounded headings, Archivo text.
+ *
+ * --curve is the payoff line, --signal the accent (profit fill, active
+ * marks, link underlines), --grid the chart-paper lines.
+ */
+:root {
+  --radius: 0.375rem;
+
+  --font-body: "Montserrat Variable", ui-sans-serif, system-ui, sans-serif;
+  --display-family: "Fraunces Variable", Georgia, serif;
+  --display-weight: 540;
+  --display-stretch: normal;
+  --display-tracking: -0.02em;
+  --display-variation: "SOFT" 100, "WONK" 0;
+  --display-scale: 1;
+  --em-style: italic;
+
+  --background: #fcefef;
+  --foreground: #353b3c;
+  --card: #fff8f8;
+  --card-foreground: #353b3c;
+  --popover: #fffafa;
+  --popover-foreground: #353b3c;
+  --primary: #353b3c;
+  --primary-foreground: #fcefef;
+  --secondary: #f4e2e2;
+  --secondary-foreground: #353b3c;
+  --muted: #f4e2e2;
+  --muted-foreground: #7a6262;
+  --accent: #efd8d8;
+  --accent-foreground: #353b3c;
+  --destructive: #a8443f;
+  --border: rgba(53, 59, 60, 0.13);
+  --input: rgba(53, 59, 60, 0.22);
+  --ring: #846a6a;
+
+  --signal: #846a6a;
+  --signal-foreground: #fcefef;
+  --curve: #353b3c;
+  --profit-opacity: 0.32;
+  --grid: rgba(132, 106, 106, 0.13);
+  --up: #3d7458;
+  --down: #a8443f;
+}
+
+.dark {
+  --background: #2e3334;
+  --foreground: #fcefef;
+  --card: #383e3f;
+  --card-foreground: #fcefef;
+  --popover: #41484a;
+  --popover-foreground: #fcefef;
+  --primary: #f1cfcf;
+  --primary-foreground: #2e3334;
+  --secondary: #41484a;
+  --secondary-foreground: #fcefef;
+  --muted: #3f4547;
+  --muted-foreground: #bba3a3;
+  --accent: #4a5254;
+  --accent-foreground: #fcefef;
+  --destructive: #f0938a;
+  --border: #4a5153;
+  --input: #566062;
+  --ring: #e0b6b6;
+
+  --signal: #e0b6b6;
+  --signal-foreground: #2e3334;
+  --curve: #f1cfcf;
+  --profit-opacity: 0.2;
+  --grid: rgba(252, 239, 239, 0.06);
+  --up: #8fd1a9;
+  --down: #f0938a;
+}
+
+/* ---- original ---------------------------------------------------------- */
+:root[data-palette="original"] {
+  --display-weight: 500;
+  --display-variation: "SOFT" 50, "WONK" 0;
+
+  --background: #f1efe8;
+  --foreground: #121212;
+  --card: #f7f5ef;
+  --card-foreground: #121212;
+  --popover: #f7f5ef;
+  --popover-foreground: #121212;
+  --primary: #121212;
+  --primary-foreground: #f1efe8;
+  --secondary: #e8e5db;
+  --secondary-foreground: #121212;
+  --muted: #e8e5db;
+  --muted-foreground: #6c6a63;
+  --accent: #e2dfd4;
+  --accent-foreground: #121212;
+  --destructive: #c2341b;
+  --border: rgba(18, 18, 18, 0.14);
+  --input: rgba(18, 18, 18, 0.2);
+  --ring: #ff4f00;
+  --signal: #ff4f00;
+  --signal-foreground: #ffffff;
+  --curve: #ff4f00;
+  --profit-opacity: 0.12;
+  --grid: rgba(18, 18, 18, 0.06);
+  --up: #157f4a;
+  --down: #c2341b;
+}
+:root[data-palette="original"].dark,
+:root[data-palette="original"] .dark {
+  --background: #0d0d0c;
+  --foreground: #ecebe4;
+  --card: #141413;
+  --card-foreground: #ecebe4;
+  --popover: #1b1b19;
+  --popover-foreground: #ecebe4;
+  --primary: #ff4f00;
+  --primary-foreground: #ffffff;
+  --secondary: #1f1f1d;
+  --secondary-foreground: #ecebe4;
+  --muted: #1b1b19;
+  --muted-foreground: #8b8981;
+  --accent: #23231f;
+  --accent-foreground: #ecebe4;
+  --destructive: #ff6b4a;
+  --border: #2a2926;
+  --input: #33322e;
+  --ring: #ff4f00;
+  --signal: #ff4f00;
+  --signal-foreground: #ffffff;
+  --curve: #ff4f00;
+  --profit-opacity: 0.12;
+  --grid: rgba(236, 235, 228, 0.05);
+  --up: #3fbf7f;
+  --down: #ff6b4a;
+}
+
+/* ---- starlight --------------------------------------------------------- */
+:root[data-palette="starlight"] {
+  --font-body: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --display-family: "Archivo Variable", ui-sans-serif, sans-serif;
+  --display-weight: 760;
+  --display-stretch: 125%;
+  --display-tracking: -0.025em;
+  --display-variation: normal;
+
+  --background: #e9edf0;
+  --foreground: #12213a;
+  --card: #f4f6f8;
+  --card-foreground: #12213a;
+  --popover: #f8f9fa;
+  --popover-foreground: #12213a;
+  --primary: #12213a;
+  --primary-foreground: #f4f6f8;
+  --secondary: #dde3e8;
+  --secondary-foreground: #12213a;
+  --muted: #dde3e8;
+  --muted-foreground: #556378;
+  --accent: #d3dae1;
+  --accent-foreground: #12213a;
+  --destructive: #b8382b;
+  --border: rgba(18, 33, 58, 0.14);
+  --input: rgba(18, 33, 58, 0.24);
+  --ring: #12213a;
+  --signal: #f4c542;
+  --signal-foreground: #12213a;
+  --curve: #12213a;
+  --profit-opacity: 0.6;
+  --grid: rgba(18, 33, 58, 0.07);
+  --up: #0f7a57;
+  --down: #b8382b;
+}
+:root[data-palette="starlight"].dark,
+:root[data-palette="starlight"] .dark {
+  --background: #0d1626;
+  --foreground: #e4eaf3;
+  --card: #132036;
+  --card-foreground: #e4eaf3;
+  --popover: #18273f;
+  --popover-foreground: #e4eaf3;
+  --primary: #f4c542;
+  --primary-foreground: #0d1626;
+  --secondary: #1b2a44;
+  --secondary-foreground: #e4eaf3;
+  --muted: #18263d;
+  --muted-foreground: #8d9bb3;
+  --accent: #1f304d;
+  --accent-foreground: #e4eaf3;
+  --destructive: #ff7a6b;
+  --border: #22324f;
+  --input: #2b3d5e;
+  --ring: #f4c542;
+  --signal: #f4c542;
+  --signal-foreground: #0d1626;
+  --curve: #f4c542;
+  --profit-opacity: 0.2;
+  --grid: rgba(228, 234, 243, 0.05);
+  --up: #3dd6a3;
+  --down: #ff7a6b;
+}
+
+
+/* ---- wisteria (dark on every page) ------------------------------------- */
+:root[data-palette="wisteria"],
+:root[data-palette="wisteria"].dark,
+:root[data-palette="wisteria"] .dark {
+  --font-body: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --display-family: "Unbounded Variable", ui-sans-serif, sans-serif;
+  --display-weight: 600;
+  --display-stretch: normal;
+  --display-tracking: -0.03em;
+  --display-variation: normal;
+  --display-scale: 0.74;
+  --em-style: normal;
+
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #0c0c10;
+  --card-foreground: #ffffff;
+  --popover: #15151b;
+  --popover-foreground: #ffffff;
+  --primary: #ff82a9;
+  --primary-foreground: #000000;
+  --secondary: #17171e;
+  --secondary-foreground: #ffffff;
+  --muted: #141419;
+  --muted-foreground: #a3a6b8;
+  --accent: #1d1e27;
+  --accent-foreground: #ffffff;
+  --destructive: #ff82a9;
+  --border: #24252f;
+  --input: #2f3140;
+  --ring: #7f95d1;
+
+  --signal: #ff82a9;
+  --signal-foreground: #000000;
+  --curve: #7f95d1;
+  --profit: #7f95d1;
+  --profit-opacity: 0.2;
+  --grid: rgba(127, 149, 209, 0.11);
+  --up: #7f95d1;
+  --down: #ff82a9;
+}
+
+@theme inline {
+  --font-sans: var(--font-body);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-curve: var(--curve);
+  --color-up: var(--up);
+  --color-down: var(--down);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--signal);
+    color: var(--signal-foreground);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Small sentence-case label over a value. */
+@utility eyebrow {
+  @apply text-xs text-muted-foreground;
+}
+
+/* Headings: the wide cut, heavy and tight. */
+@utility font-display {
+  font-family: var(--display-family);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  font-variation-settings: var(--display-variation);
+  line-height: 1;
+}
+
+/* Dense numeric columns: the narrow cut. */
+@utility font-narrow {
+  font-stretch: 84%;
+}
+
+/* Graph paper, for surfaces that hold a payoff diagram. */
+@utility bg-graph {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+/* Bottom padding that clears the mobile tab bar and the iOS home indicator. */
+@utility pb-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Long-form docs take their colours from the theme. */
+.prose {
+  --tw-prose-body: color-mix(in oklab, var(--foreground) 88%, transparent);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-lead: var(--muted-foreground);
+  --tw-prose-links: var(--foreground);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--muted-foreground);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--foreground);
+  --tw-prose-quote-borders: var(--signal);
+  --tw-prose-captions: var(--muted-foreground);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-pre-code: var(--primary-foreground);
+  --tw-prose-pre-bg: var(--primary);
+  --tw-prose-th-borders: var(--foreground);
+  --tw-prose-td-borders: var(--border);
+}
+
+/* Disabled actions go quiet instead of turning a murky half-yellow. Unlayered, so it beats utilities. */
+[data-slot="button"]:disabled {
+  opacity: 1;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border-color: transparent;
+  box-shadow: none;
+}

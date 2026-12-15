@@ -51,8 +51,9 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 async function waitFor<T>(label: string, fn: () => Promise<T | undefined>, timeoutS: number, everyS = 10): Promise<T> {
   const end = Date.now() + timeoutS * 1000;
   for (;;) {
+    // Contract `Option::None` decodes to null: not ready either.
     const v = await fn().catch(() => undefined);
-    if (v !== undefined) return v;
+    if (v !== undefined && v !== null) return v;
     if (Date.now() > end) throw new Error(`timed out waiting for ${label}`);
     await sleep(everyS * 1000);
   }

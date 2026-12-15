@@ -56,3 +56,16 @@ export function pnlAtExpiry(s: SeriesView, spot: number, premium: number, long: 
   else v = Math.min(Math.max(s.strike2 - spot, 0), s.strike2 - s.strike);
   return long ? v - premium : premium - v;
 }
+
+/** Tracks a CSS media query, e.g. `useMediaQuery("(min-width: 1024px)")`. */
+export function useMediaQuery(query: string) {
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}

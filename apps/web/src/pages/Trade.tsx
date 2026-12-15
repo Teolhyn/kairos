@@ -1,24 +1,36 @@
 import { Side, TimeInForce, fromUnits, prepareFill, submitFill, toUnits, type Level, type QuoteResponse } from "@kairos/sdk";
+import { ChevronUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { PayoffChart } from "../components/PayoffChart";
-import { deployment } from "../lib/deployment";
-import { countdown, expiryLabel, nf, pct, px, strike as fmtStrike } from "../lib/format";
-import { isVanilla, maxPayout, pnlAtExpiry, useAccount, useNow } from "../lib/hooks";
-import { relay, type SeriesView } from "../lib/relay";
-import { useStore } from "../lib/store";
+import { Empty, Field, Hint, KV, Panel, Segmented } from "@/components/kit";
+import { PayoffChart } from "@/components/PayoffChart";
+import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { deployment } from "@/lib/deployment";
+import { countdown, expiryLabel, nf, pct, px, strike as fmtStrike } from "@/lib/format";
+import { isVanilla, maxPayout, pnlAtExpiry, useAccount, useMediaQuery, useNow } from "@/lib/hooks";
+import { relay, type SeriesView } from "@/lib/relay";
+import { useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
 
 const TICK = 0.0001;
 const TAKER_BPS = 30;
 
 type Venue = "book" | "rfq";
+type Pick = { id: number; side: "buy" | "sell" };
+
+const kindLabel = (s: SeriesView) => (s.kind === 0 ? "Call" : s.kind === 1 ? "Put" : s.kind === 2 ? "Bull call spread" : "Bear put spread");
 
 export default function Trade() {
   const { snapshot } = useStore();
   const now = useNow(5000);
+  const wide = useMediaQuery("(min-width: 1024px)");
   const [underlying, setUnderlying] = useState(deployment.underlyings[0]);
   const [expiry, setExpiry] = useState<number>();
-  const [selected, setSelected] = useState<{ id: number; side: "buy" | "sell" }>();
+  const [selected, setSelected] = useState<Pick>();
+  const [sheet, setSheet] = useState(false);
 
   const live = useMemo(
     () => (snapshot?.series ?? []).filter((s) => s.underlying === underlying && s.expiry > now),
@@ -30,6 +42,12 @@ export default function Trade() {
   const spot = snapshot?.spots[underlying] ?? 0;
   const series = snapshot?.series.find((s) => s.id === selected?.id);
 
+  // On small screens, picking a price opens the ticket as a bottom sheet.
+  const pick = (p: Pick) => {
+    setSelected(p);
+    if (!wide) setSheet(true);
+  };
+
   // Deep link from Portfolio: /app/trade?series=12&side=sell
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -38,8 +56,9 @@ export default function Trade() {
     if (!target) return;
     setUnderlying(target.underlying);
     setExpiry(target.expiry);
-    setSelected({ id: target.id, side: params.get("side") === "sell" ? "sell" : "buy" });
+    pick({ id: target.id, side: params.get("side") === "sell" ? "sell" : "buy" });
     setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, params, setParams]);
 
   // Default selection: the nearest-the-money call.
@@ -52,173 +71,244 @@ export default function Trade() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [underlying, exp, atExpiry.length]);
 
+  const ticket = series && selected && (
+    <Ticket
+      key={series.id}
+      series={series}
+      spot={snapshot?.spots[series.underlying] ?? 0}
+      side={selected.side}
+      onSide={(side) => setSelected({ id: series.id, side })}
+    />
+  );
+
   return (
-    <div className="trade">
-      <div className="stack">
-        <div className="trade-bar">
-          <div className="tabs">
-            {deployment.underlyings.map((u) => (
-              <button key={u} className={u === underlying ? "on" : ""} onClick={() => setUnderlying(u)}>
-                {u}
-              </button>
-            ))}
+    <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[minmax(0,1fr)_380px] lg:pb-0">
+      <div className="min-w-0 space-y-4">
+        {/* Market bar */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-4">
+            <Segmented
+              className="w-auto"
+              value={underlying}
+              onChange={(u) => (setUnderlying(u), setExpiry(undefined))}
+              options={deployment.underlyings.map((u) => ({ value: u, label: u, className: "px-4" }))}
+            />
+            <div>
+              <div className="font-display num text-2xl">{px(spot)}</div>
+              <div className="mt-1 text-[11px] text-muted-foreground">oracle price, USDC</div>
+            </div>
           </div>
-          <span className="spot">{px(spot)}</span>
-          <span className="muted mono">USDC · oracle spot</span>
-          <div className="tabs" style={{ marginLeft: "auto" }}>
+          <div className="scrollbar-none -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:ml-auto sm:px-0">
             {expiries.map((e) => (
-              <button key={e} className={e === exp ? "on" : ""} onClick={() => setExpiry(e)}>
-                {expiryLabel(e)} <span className="muted">· {countdown(e, now)}</span>
+              <button
+                key={e}
+                onClick={() => setExpiry(e)}
+                className={cn(
+                  "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
+                  e === exp ? "border-signal bg-signal/10 text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {expiryLabel(e)} <span className="ml-1 text-muted-foreground">{countdown(e, now)}</span>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="panel">
-          <div className="panel-h">
-            <span>Option chain · {underlying} · {exp ? expiryLabel(exp) : "—"}</span>
-            <span>Click a bid to sell, an ask to buy</span>
-          </div>
+        <Panel title={`${underlying} option chain`} meta={<span className="hidden sm:inline">Tap a bid to sell, an ask to buy</span>}>
           {atExpiry.length === 0 ? (
-            <div className="empty">{snapshot ? "No live series for this expiry yet. The keeper lists ladders every minute." : "Loading market…"}</div>
+            <Empty>{snapshot ? "No live series for this expiry yet. The keeper lists ladders every minute." : "Loading market…"}</Empty>
           ) : (
-            <Chain series={atExpiry} spot={spot} selected={selected} onPick={setSelected} />
+            <Chain series={atExpiry} spot={spot} selected={selected} onPick={pick} />
           )}
+        </Panel>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <Spreads series={atExpiry.filter((s) => !isVanilla(s))} selected={selected} onPick={pick} />
+          {series ? <Depth series={series} /> : <Panel title="Order book"><Empty>Pick a series.</Empty></Panel>}
         </div>
-
-        <div className="cols-2">
-          <Spreads series={atExpiry.filter((s) => !isVanilla(s))} selected={selected} onPick={setSelected} />
-          {series ? <Depth series={series} /> : <div className="panel" />}
-        </div>
       </div>
 
-      <div className="stack">
-        {series ? (
-          <Ticket key={series.id} series={series} spot={snapshot?.spots[series.underlying] ?? 0} side={selected!.side} onSide={(side) => setSelected({ id: series.id, side })} />
-        ) : (
-          <div className="panel empty">Pick a series from the chain.</div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Chain({
-  series,
-  spot,
-  selected,
-  onPick,
-}: {
-  series: SeriesView[];
-  spot: number;
-  selected?: { id: number; side: string };
-  onPick: (s: { id: number; side: "buy" | "sell" }) => void;
-}) {
-  const strikes = [...new Set(series.filter(isVanilla).map((s) => s.strike))].sort((a, b) => a - b);
-  const atm = strikes.reduce((a, b) => (Math.abs(b - spot) < Math.abs(a - spot) ? b : a), strikes[0]);
-  const cell = (s: SeriesView | undefined, side: "buy" | "sell", cls: string) => {
-    if (!s) return <td className={cls}>—</td>;
-    const v = side === "buy" ? s.ask : s.bid;
-    const on = selected?.id === s.id && selected.side === side;
-    return (
-      <td className={`q ${cls} ${side === "buy" ? "ask" : "bid"} ${on ? "sel" : ""}`} onClick={() => onPick({ id: s.id, side })} title={side === "buy" ? "Buy" : "Sell"}>
-        {v ? px(v) : "—"}
-      </td>
-    );
-  };
-  return (
-    <table className="grid chain">
-      <thead>
-        <tr>
-          <th colSpan={5} className="side-h">
-            Calls
-          </th>
-          <th />
-          <th colSpan={5} className="side-h">
-            Puts
-          </th>
-        </tr>
-        <tr>
-          <th>IV</th>
-          <th>Δ</th>
-          <th>OI</th>
-          <th>Bid</th>
-          <th>Ask</th>
-          <th className="k">Strike</th>
-          <th>Bid</th>
-          <th>Ask</th>
-          <th>OI</th>
-          <th>Δ</th>
-          <th>IV</th>
-        </tr>
-      </thead>
-      <tbody>
-        {strikes.map((k) => {
-          const c = series.find((s) => s.kind === 0 && s.strike === k);
-          const p = series.find((s) => s.kind === 1 && s.strike === k);
-          return (
-            <tr key={k} className={`${k < spot ? "itm-call" : "itm-put"} ${k === atm ? "atm" : ""}`}>
-              <td className="c muted">{c ? pct(c.iv, 0) : ""}</td>
-              <td className="c">{c ? c.delta.toFixed(2) : ""}</td>
-              <td className="c muted">{c ? nf(c.openInterest, 0) : ""}</td>
-              {cell(c, "sell", "c")}
-              {cell(c, "buy", "c")}
-              <td className="k">{fmtStrike(k)}</td>
-              {cell(p, "sell", "p")}
-              {cell(p, "buy", "p")}
-              <td className="p muted">{p ? nf(p.openInterest, 0) : ""}</td>
-              <td className="p">{p ? p.delta.toFixed(2) : ""}</td>
-              <td className="p muted">{p ? pct(p.iv, 0) : ""}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-function Spreads({
-  series,
-  selected,
-  onPick,
-}: {
-  series: SeriesView[];
-  selected?: { id: number };
-  onPick: (s: { id: number; side: "buy" | "sell" }) => void;
-}) {
-  return (
-    <div className="panel">
-      <div className="panel-h">
-        <span>Spreads · defined risk · RFQ</span>
-      </div>
-      {series.length === 0 ? (
-        <div className="empty">No spreads listed for this expiry.</div>
+      {wide ? (
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">{ticket ?? <Panel><Empty>Pick a series from the chain.</Empty></Panel>}</aside>
       ) : (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th className="l">Series</th>
-              <th>Fair</th>
-              <th>Max gain</th>
-              <th>Δ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {series.map((s) => (
-              <tr key={s.id} onClick={() => onPick({ id: s.id, side: "buy" })} style={{ cursor: "pointer" }} className={selected?.id === s.id ? "on" : ""}>
-                <td className="l">
-                  {selected?.id === s.id ? <span style={{ color: "var(--signal)" }}>▸ </span> : null}
-                  {s.kind === 2 ? "Bull call" : "Bear put"} {fmtStrike(s.strike)}/{fmtStrike(s.strike2)}
-                </td>
-                <td>{px(s.fair)}</td>
-                <td>{px(s.strike2 - s.strike - s.fair)}</td>
-                <td>{s.delta.toFixed(2)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {series && selected && !sheet && (
+            <button
+              onClick={() => setSheet(true)}
+              className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-30 flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-left shadow-lg md:bottom-4"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{series.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {selected.side === "buy" ? "Buy at" : "Sell at"} {px(selected.side === "buy" ? series.ask : series.bid)}
+                </span>
+              </span>
+              <span className="flex items-center gap-1 text-sm font-medium text-signal">
+                Trade <ChevronUp className="size-4" />
+              </span>
+            </button>
+          )}
+          <Drawer open={sheet} onOpenChange={setSheet}>
+            <DrawerContent className="max-h-[92dvh]">
+              <DrawerHeader className="sr-only">
+                <DrawerTitle>{series?.name ?? "Trade"}</DrawerTitle>
+                <DrawerDescription>Order ticket</DrawerDescription>
+              </DrawerHeader>
+              <div className="space-y-4 overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{ticket}</div>
+            </DrawerContent>
+          </Drawer>
+        </>
       )}
     </div>
+  );
+}
+
+// ---- chain ------------------------------------------------------------------------
+
+function Quote({ s, side, selected, onPick }: { s?: SeriesView; side: "buy" | "sell"; selected?: Pick; onPick: (p: Pick) => void }) {
+  if (!s) return <span className="text-muted-foreground">—</span>;
+  const v = side === "buy" ? s.ask : s.bid;
+  const on = selected?.id === s.id && selected.side === side;
+  return (
+    <button
+      onClick={() => onPick({ id: s.id, side })}
+      title={side === "buy" ? "Buy at the ask" : "Sell at the bid"}
+      className={cn(
+        "num min-w-16 rounded-md px-2 py-1 text-right font-medium transition-colors",
+        side === "buy" ? "text-down hover:bg-down/10" : "text-up hover:bg-up/10",
+        on && (side === "buy" ? "bg-down/15 ring-1 ring-down" : "bg-up/15 ring-1 ring-up"),
+      )}
+    >
+      {v ? px(v) : "—"}
+    </button>
+  );
+}
+
+function Chain({ series, spot, selected, onPick }: { series: SeriesView[]; spot: number; selected?: Pick; onPick: (p: Pick) => void }) {
+  const [mobileKind, setMobileKind] = useState<"call" | "put">("call");
+  const strikes = [...new Set(series.filter(isVanilla).map((s) => s.strike))].sort((a, b) => a - b);
+  const atm = strikes.reduce((a, b) => (Math.abs(b - spot) < Math.abs(a - spot) ? b : a), strikes[0]);
+  const find = (kind: number, k: number) => series.find((s) => s.kind === kind && s.strike === k);
+  const th = "h-9 px-2 text-right text-xs font-normal text-muted-foreground";
+  const td = "px-2 py-1 text-right";
+
+  return (
+    <>
+      {/* md and up: calls | strike | puts */}
+      <Table className="font-narrow hidden md:table">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead colSpan={5} className={cn(th, "text-center")}>Calls</TableHead>
+            <TableHead className={th} />
+            <TableHead colSpan={5} className={cn(th, "text-center")}>Puts</TableHead>
+          </TableRow>
+          <TableRow className="hover:bg-transparent">
+            {["IV", "Δ", "OI", "Bid", "Ask"].map((h) => <TableHead key={`c${h}`} className={th}>{h}</TableHead>)}
+            <TableHead className={cn(th, "text-center")}>Strike</TableHead>
+            {["Bid", "Ask", "OI", "Δ", "IV"].map((h) => <TableHead key={`p${h}`} className={th}>{h}</TableHead>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {strikes.map((k) => {
+            const c = find(0, k);
+            const p = find(1, k);
+            const itmC = k < spot;
+            return (
+              <TableRow key={k} className={cn("hover:bg-accent/40", k === atm && "border-y border-signal/40")}>
+                <TableCell className={cn(td, "text-muted-foreground", itmC && "bg-muted/50")}>{c ? pct(c.iv, 0) : ""}</TableCell>
+                <TableCell className={cn(td, "num", itmC && "bg-muted/50")}>{c ? c.delta.toFixed(2) : ""}</TableCell>
+                <TableCell className={cn(td, "num text-muted-foreground", itmC && "bg-muted/50")}>{c ? nf(c.openInterest, 0) : ""}</TableCell>
+                <TableCell className={cn(td, itmC && "bg-muted/50")}><Quote s={c} side="sell" selected={selected} onPick={onPick} /></TableCell>
+                <TableCell className={cn(td, itmC && "bg-muted/50")}><Quote s={c} side="buy" selected={selected} onPick={onPick} /></TableCell>
+                <TableCell className="num px-3 text-center font-semibold">{fmtStrike(k)}</TableCell>
+                <TableCell className={cn(td, !itmC && "bg-muted/50")}><Quote s={p} side="sell" selected={selected} onPick={onPick} /></TableCell>
+                <TableCell className={cn(td, !itmC && "bg-muted/50")}><Quote s={p} side="buy" selected={selected} onPick={onPick} /></TableCell>
+                <TableCell className={cn(td, "num text-muted-foreground", !itmC && "bg-muted/50")}>{p ? nf(p.openInterest, 0) : ""}</TableCell>
+                <TableCell className={cn(td, "num", !itmC && "bg-muted/50")}>{p ? p.delta.toFixed(2) : ""}</TableCell>
+                <TableCell className={cn(td, "text-muted-foreground", !itmC && "bg-muted/50")}>{p ? pct(p.iv, 0) : ""}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+
+      {/* Phones: one side at a time */}
+      <div className="md:hidden">
+        <div className="border-b p-2">
+          <Segmented
+            size="sm"
+            value={mobileKind}
+            onChange={setMobileKind}
+            options={[
+              { value: "call", label: "Calls" },
+              { value: "put", label: "Puts" },
+            ]}
+          />
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className={cn(th, "text-left")}>Strike</TableHead>
+              <TableHead className={th}>Δ</TableHead>
+              <TableHead className={th}>Bid</TableHead>
+              <TableHead className={th}>Ask</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {strikes.map((k) => {
+              const s = find(mobileKind === "call" ? 0 : 1, k);
+              const itm = mobileKind === "call" ? k < spot : k > spot;
+              return (
+                <TableRow key={k} className={cn(itm && "bg-muted/40", k === atm && "border-y border-signal/40")}>
+                  <TableCell className="num px-3 py-1.5 font-semibold">
+                    {fmtStrike(k)}
+                    {s && <span className="ml-2 text-[11px] font-normal text-muted-foreground">IV {pct(s.iv, 0)}</span>}
+                  </TableCell>
+                  <TableCell className={cn(td, "num text-muted-foreground")}>{s ? s.delta.toFixed(2) : ""}</TableCell>
+                  <TableCell className={td}><Quote s={s} side="sell" selected={selected} onPick={onPick} /></TableCell>
+                  <TableCell className={td}><Quote s={s} side="buy" selected={selected} onPick={onPick} /></TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  );
+}
+
+function Spreads({ series, selected, onPick }: { series: SeriesView[]; selected?: Pick; onPick: (p: Pick) => void }) {
+  return (
+    <Panel title="Spreads" meta="Traded over RFQ">
+      {series.length === 0 ? (
+        <Empty>No spreads listed for this expiry.</Empty>
+      ) : (
+        <ul className="divide-y">
+          {series.map((s) => (
+            <li key={s.id}>
+              <button
+                onClick={() => onPick({ id: s.id, side: "buy" })}
+                className={cn(
+                  "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40",
+                  selected?.id === s.id && "bg-accent/60",
+                )}
+              >
+                <span className="min-w-0">
+                  <span className="block font-medium">
+                    {s.kind === 2 ? "Bull call" : "Bear put"} <span className="num">{fmtStrike(s.kind === 2 ? s.strike : s.strike2)} → {fmtStrike(s.kind === 2 ? s.strike2 : s.strike)}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">Δ {s.delta.toFixed(2)}</span>
+                </span>
+                <span className="num shrink-0 text-right">
+                  <span className="block">{px(s.fair)}</span>
+                  <span className="text-xs text-up">max +{px(s.strike2 - s.strike - s.fair)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
@@ -239,54 +329,41 @@ function Depth({ series }: { series: SeriesView }) {
     };
   }, [client, series.id, tick]);
   const max = Math.max(1, ...[...book.bids, ...book.asks].map((l) => Number(l.size)));
-  const row = (l: Level, color: string) => (
-    <tr key={String(l.price)}>
-      <td className="l depth-bar" style={{ color }}>
-        <i style={{ width: `${(Number(l.size) / max) * 100}%`, background: color }} />
-        {px(Number(l.price) / 1e7)}
-      </td>
-      <td>{fromUnits(BigInt(l.size), 2)}</td>
-      <td className="muted">{l.orders}</td>
-    </tr>
-  );
-  return (
-    <div className="panel depth">
-      <div className="panel-h">
-        <span>Order book · {series.name}</span>
-        <span>USDC</span>
-      </div>
-      {!isVanilla(series) ? (
-        <div className="empty">Spreads trade over RFQ.</div>
-      ) : (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th className="l">Price</th>
-              <th>Size</th>
-              <th>Orders</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...book.asks].reverse().map((l) => row(l, "var(--d-down)"))}
-            <tr>
-              <td colSpan={3} className="l muted" style={{ fontSize: 11 }}>
-                fair {px(series.fair)} · IV {pct(series.iv, 0)}
-              </td>
-            </tr>
-            {book.bids.map((l) => row(l, "var(--d-up)"))}
-            {book.bids.length + book.asks.length === 0 && (
-              <tr>
-                <td colSpan={3} className="muted l">
-                  Empty book.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      )}
+  const row = (l: Level, up: boolean) => (
+    <div key={String(l.price)} className="relative grid grid-cols-3 px-4 py-1 text-sm">
+      <span
+        className={cn("absolute inset-y-0.5 left-0 rounded-r-sm opacity-15", up ? "bg-up" : "bg-down")}
+        style={{ width: `${(Number(l.size) / max) * 100}%` }}
+      />
+      <span className={cn("num relative font-medium", up ? "text-up" : "text-down")}>{px(Number(l.price) / 1e7)}</span>
+      <span className="num relative text-right">{fromUnits(BigInt(l.size), 2)}</span>
+      <span className="num relative text-right text-muted-foreground">{l.orders}</span>
     </div>
   );
+  return (
+    <Panel title="Order book" meta={series.name}>
+      {!isVanilla(series) ? (
+        <Empty>Spreads trade over RFQ.</Empty>
+      ) : (
+        <div className="py-2">
+          <div className="grid grid-cols-3 px-4 pb-1 text-xs text-muted-foreground">
+            <span>Price</span>
+            <span className="text-right">Size</span>
+            <span className="text-right">Orders</span>
+          </div>
+          {[...book.asks].reverse().map((l) => row(l, false))}
+          <div className="my-1 border-y bg-muted/40 px-4 py-1 text-xs text-muted-foreground">
+            fair {px(series.fair)}, IV {pct(series.iv, 0)}
+          </div>
+          {book.bids.map((l) => row(l, true))}
+          {book.bids.length + book.asks.length === 0 && <Empty className="py-4">Empty book.</Empty>}
+        </div>
+      )}
+    </Panel>
+  );
 }
+
+// ---- ticket -----------------------------------------------------------------------
 
 function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: number; side: "buy" | "sell"; onSide: (s: "buy" | "sell") => void }) {
   const { wallet, client, act } = useStore();
@@ -296,7 +373,8 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   const [size, setSize] = useState("1");
   const [price, setPrice] = useState(() => (side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
   const [quote, setQuote] = useState<QuoteResponse>();
-  const now = useNow(500);
+  const [busy, setBusy] = useState(false);
+  const now = useNow(quote ? 500 : 15_000);
 
   useEffect(() => {
     setPrice((side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
@@ -323,170 +401,179 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
     series.kind === 0 || series.kind === 2 ? series.strike + px0 : series.kind === 1 ? series.strike - px0 : series.strike2 - px0;
 
   const span = Math.max(series.strike * 0.35, Math.abs(spot - series.strike) * 1.6, (series.strike2 - series.strike) * 2.5);
-  const lo = Math.max(0, (series.strike2 ? (series.strike + series.strike2) / 2 : series.strike) - span);
-  const hi = (series.strike2 ? (series.strike + series.strike2) / 2 : series.strike) + span;
+  const mid = series.strike2 ? (series.strike + series.strike2) / 2 : series.strike;
+  const lo = Math.max(0, mid - span);
+  const hi = mid + span;
 
-  async function submitBook() {
-    const p = Math.round(Number(price) / TICK) * TICK;
-    const priceU = toUnits(p.toFixed(4));
-    const sizeU = toUnits(size);
-    if (long) {
-      await act("Buy order", () => client.placeOrder(series.id, Side.Buy, priceU, sizeU, TimeInForce.Gtc), () => "Order placed");
-    } else if (!writes) {
-      await act("Sell order", () => client.placeOrder(series.id, Side.Sell, priceU, sizeU, TimeInForce.Gtc), () => "Order placed");
-    } else {
-      await act("Sell to open", () => client.sellToOpen(series.id, priceU, sizeU, TimeInForce.Gtc), () => "Options written and listed");
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
     }
-  }
+  };
 
-  async function requestQuote() {
-    if (!wallet) return;
-    const q = await act(
-      "Request quote",
-      () => relay.quote({ taker: wallet.address, legs: [{ seriesId: series.id, amount: toUnits(size).toString(), side }] }),
-      (r) => `Quote: ${fromUnits(BigInt(r.quote.premium), 4)} USDC, firm for 45s`,
-    );
-    if (q) setQuote(q);
-  }
+  const submitBook = () =>
+    run(async () => {
+      const p = Math.round(Number(price) / TICK) * TICK;
+      const priceU = toUnits(p.toFixed(4));
+      const sizeU = toUnits(size);
+      if (long) await act("Buy order", () => client.placeOrder(series.id, Side.Buy, priceU, sizeU, TimeInForce.Gtc), () => "Order placed");
+      else if (!writes) await act("Sell order", () => client.placeOrder(series.id, Side.Sell, priceU, sizeU, TimeInForce.Gtc), () => "Order placed");
+      else await act("Sell to open", () => client.sellToOpen(series.id, priceU, sizeU, TimeInForce.Gtc), () => "Options written and listed");
+    });
 
-  async function fill() {
-    if (!quote) return;
-    await act(
-      "RFQ fill",
-      async () => {
-        const json = await prepareFill(client, quote.quote);
-        const { tx } = await relay.sign(quote.quote.id, json);
-        return submitFill(client, json, tx, quote.quote);
-      },
-      () => "Filled. The position is in your portfolio.",
-    );
-    setQuote(undefined);
-  }
+  const requestQuote = () =>
+    run(async () => {
+      if (!wallet) return;
+      const q = await act(
+        "Request quote",
+        () => relay.quote({ taker: wallet.address, legs: [{ seriesId: series.id, amount: toUnits(size).toString(), side }] }),
+        (r) => `Quote: ${fromUnits(BigInt(r.quote.premium), 4)} USDC, firm for 45s`,
+      );
+      if (q) setQuote(q);
+    });
+
+  const fill = () =>
+    run(async () => {
+      if (!quote) return;
+      await act(
+        "RFQ fill",
+        async () => {
+          const json = await prepareFill(client, quote.quote);
+          const { tx } = await relay.sign(quote.quote.id, json);
+          return submitFill(client, json, tx, quote.quote);
+        },
+        () => "Filled. The position is in your portfolio.",
+      );
+      setQuote(undefined);
+    });
 
   const quoteLeft = quote ? quote.quote.valid_until - now : 0;
-  const disabled = !wallet || qty <= 0;
+  const disabled = !wallet || qty <= 0 || busy;
+  const absPremium = quote ? (BigInt(quote.quote.premium) < 0n ? -BigInt(quote.quote.premium) : BigInt(quote.quote.premium)) : 0n;
 
   return (
     <>
-      <div className="panel">
-        <div className="panel-h">
-          <span>{series.name}</span>
-          <span>{countdown(series.expiry, now)} left</span>
-        </div>
-        <div className="panel-b">
-          <div className="tabs full" style={{ marginBottom: 12 }}>
-            <button className={`buy ${long ? "on" : ""}`} onClick={() => onSide("buy")}>
-              Buy
-            </button>
-            <button className={`sell ${!long ? "on" : ""}`} onClick={() => onSide("sell")}>
-              Sell
-            </button>
-          </div>
-          <div className="tabs full" style={{ marginBottom: 14 }}>
-            <button className={venue === "book" ? "on" : ""} onClick={() => vanilla && setVenue("book")} disabled={!vanilla} title={vanilla ? "" : "Spreads trade over RFQ"}>
-              Order book
-            </button>
-            <button className={venue === "rfq" ? "on" : ""} onClick={() => setVenue("rfq")}>
-              RFQ
-            </button>
-          </div>
-          <div className="field">
-            <label>
-              <span>Size</span>
-              <span>{series.underlying} options</span>
-            </label>
-            <input inputMode="decimal" value={size} onChange={(e) => (setSize(e.target.value), setQuote(undefined))} />
-          </div>
+      <Panel
+        title={
+          <span className="flex items-baseline gap-2">
+            {series.name}
+            <span className="text-xs font-normal text-muted-foreground">{kindLabel(series)}</span>
+          </span>
+        }
+        meta={`${countdown(series.expiry, now)} left`}
+        bodyClassName="space-y-4 p-4"
+      >
+        <Segmented
+          value={side}
+          onChange={onSide}
+          options={[
+            { value: "buy", label: "Buy", className: "data-[state=on]:bg-up! data-[state=on]:text-background!" },
+            { value: "sell", label: "Sell", className: "data-[state=on]:bg-down! data-[state=on]:text-background!" },
+          ]}
+        />
+        <Segmented
+          size="sm"
+          value={venue}
+          onChange={setVenue}
+          options={[
+            { value: "book", label: "Order book", disabled: !vanilla, title: vanilla ? undefined : "Spreads trade over RFQ" },
+            { value: "rfq", label: "RFQ" },
+          ]}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Size" hint={`${series.underlying} options`} className={venue === "rfq" ? "col-span-2" : ""}>
+            <Input className="num" inputMode="decimal" value={size} onChange={(e) => (setSize(e.target.value), setQuote(undefined))} />
+          </Field>
           {venue === "book" && (
-            <div className="field">
-              <label>
-                <span>Limit price</span>
-                <span>
-                  bid {px(series.bid)} · ask {px(series.ask)}
-                </span>
-              </label>
-              <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
-            </div>
+            <Field label="Limit price" hint="USDC">
+              <Input className="num" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+            </Field>
           )}
+        </div>
+        {venue === "book" && (
+          <div className="-mt-2 flex gap-2 text-xs">
+            <button className="num rounded-md bg-muted px-2 py-1 text-up" onClick={() => series.bid && setPrice(series.bid.toFixed(4))}>
+              bid {px(series.bid)}
+            </button>
+            <button className="num rounded-md bg-muted px-2 py-1" onClick={() => setPrice(series.fair.toFixed(4))}>
+              fair {px(series.fair)}
+            </button>
+            <button className="num rounded-md bg-muted px-2 py-1 text-down" onClick={() => series.ask && setPrice(series.ask.toFixed(4))}>
+              ask {px(series.ask)}
+            </button>
+          </div>
+        )}
 
-          <div className="kv">
-            <span>Premium</span>
-            <span>{premium ? `${nf(premium, 4)} USDC` : "—"}</span>
+        <div>
+          <KV label="Premium">{premium ? `${nf(premium, 4)} USDC` : "—"}</KV>
+          <KV label="Taker fee (0.30%)">{premium ? nf(fee, 4) : "—"}</KV>
+          {!long && <KV label={writes ? "Collateral to lock" : "From your longs"}>{writes ? collateral : `${nf(qty, 4)} held`}</KV>}
+          <KV label="Break-even">{px0 ? px(breakeven) : "—"}</KV>
+          <KV label={long ? "Max loss" : "Max gain"} strong>
+            {premium ? `${nf(premium + (long ? fee : -fee), 4)} USDC` : "—"}
+          </KV>
+        </div>
+
+        {!wallet ? (
+          <Button className="w-full" size="lg" disabled>
+            Connect a wallet to trade
+          </Button>
+        ) : venue === "book" ? (
+          <Button className="w-full" size="lg" disabled={disabled} onClick={submitBook}>
+            {long ? "Place buy order" : writes ? "Write & sell" : "Place sell order"}
+          </Button>
+        ) : quote && quoteLeft > 0 ? (
+          <div className="space-y-2">
+            <Button className="w-full" size="lg" disabled={busy} onClick={fill}>
+              Accept {fromUnits(absPremium, 4)} USDC ({Math.ceil(quoteLeft)}s)
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={() => setQuote(undefined)}>
+              Cancel quote
+            </Button>
           </div>
-          <div className="kv">
-            <span>Taker fee · 0.30%</span>
-            <span>{premium ? nf(fee, 4) : "—"}</span>
-          </div>
-          {!long && (
-            <div className="kv">
-              <span>{writes ? "Collateral to lock" : "From your longs"}</span>
-              <span>{writes ? collateral : `${nf(qty, 4)} held`}</span>
+        ) : (
+          <Button className="w-full" size="lg" disabled={disabled} onClick={requestQuote}>
+            {quote ? "Quote expired, request again" : "Request quote"}
+          </Button>
+        )}
+        <Hint>
+          {venue === "book"
+            ? long
+              ? "Escrows USDC at your limit. Whatever matches fills now; the rest rests as an order you can cancel from Portfolio. Resting orders must be worth at least 0.1 USDC."
+              : writes
+                ? "You don't hold this option, so selling writes it first: collateral stays locked until expiry, or until you buy back and close."
+                : "Escrows your longs at your limit. Whatever matches fills now; the rest rests as an order you can cancel from Portfolio."
+            : "The market maker signs a firm quote for exactly this trade; you co-sign and submit. It settles atomically, or not at all."}
+        </Hint>
+      </Panel>
+
+      <Panel title="Profit and loss at expiry" meta={`${long ? "Long" : "Short"} ${nf(qty, 2)}, in USDC`} bodyClassName="p-4">
+        <PayoffChart
+          pnl={(s) => pnlAtExpiry(series, s, px0 || series.fair, long) * qty}
+          lo={lo}
+          hi={hi}
+          spot={spot}
+          marks={series.strike2 ? [{ at: series.strike, label: "K1" }, { at: series.strike2, label: "K2" }] : [{ at: series.strike, label: "K" }]}
+          height={200}
+          format={(n) => px(n)}
+        />
+        <div className="mt-3 grid grid-cols-4 gap-2 border-t pt-3 text-center">
+          {[
+            ["Δ", series.delta.toFixed(2)],
+            ["Γ", series.gamma.toPrecision(2)],
+            ["Vega", series.vega.toPrecision(2)],
+            ["Θ/day", series.theta.toPrecision(2)],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <div className="text-[11px] text-muted-foreground">{k}</div>
+              <div className="num truncate text-xs font-medium">{v}</div>
             </div>
-          )}
-          <div className="kv">
-            <span>Break-even</span>
-            <span>{px0 ? px(breakeven) : "—"}</span>
-          </div>
-          <div className="kv total">
-            <span>{long ? "Max loss" : "Max gain"}</span>
-            <span>{premium ? `${nf(premium + (long ? fee : -fee), 4)} USDC` : "—"}</span>
-          </div>
-
-          <div style={{ marginTop: 14 }}>
-            {!wallet ? (
-              <button className="go off" disabled>
-                Connect a wallet to trade
-              </button>
-            ) : venue === "book" ? (
-              <button className="go" disabled={disabled} onClick={submitBook}>
-                {long ? "Place buy order" : writes ? "Write & sell" : "Place sell order"}
-              </button>
-            ) : quote && quoteLeft > 0 ? (
-              <button className="go" onClick={fill}>
-                Accept {fromUnits(BigInt(quote.quote.premium) < 0n ? -BigInt(quote.quote.premium) : BigInt(quote.quote.premium), 4)} USDC · {Math.ceil(quoteLeft)}s
-              </button>
-            ) : (
-              <button className="go" disabled={disabled} onClick={requestQuote}>
-                Request quote
-              </button>
-            )}
-          </div>
-          <p className="hint" style={{ marginTop: 10 }}>
-            {venue === "book"
-              ? long
-                ? "Escrows USDC at your limit. Any part that matches an existing offer fills immediately and becomes a position; the rest rests on the book as an order you can cancel from Portfolio."
-                : writes
-                  ? "You don't hold this option, so selling writes it first: collateral is locked until expiry or until you buy back and close."
-                  : "Escrows your longs at your limit. Any part that matches fills immediately; the rest rests as an order you can cancel from Portfolio."
-              : "The market maker signs a firm quote for exactly this trade, and you co-sign and submit. It settles atomically, or not at all."}
-          </p>
+          ))}
         </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-h">
-          <span>P&amp;L at expiry · {long ? "long" : "short"} {nf(qty, 2)}</span>
-          <span>USDC</span>
-        </div>
-        <div className="panel-b">
-          <PayoffChart
-            theme="dark"
-            pnl={(s) => pnlAtExpiry(series, s, px0 || series.fair, long) * qty}
-            lo={lo}
-            hi={hi}
-            spot={spot}
-            marks={series.strike2 ? [{ at: series.strike, label: "K1" }, { at: series.strike2, label: "K2" }] : [{ at: series.strike, label: "K" }]}
-            height={220}
-            format={(n) => px(n)}
-          />
-          <div className="kv">
-            <span>Δ · Γ · Vega · Θ/day</span>
-            <span>
-              {series.delta.toFixed(2)} · {series.gamma.toPrecision(2)} · {series.vega.toPrecision(2)} · {series.theta.toPrecision(2)}
-            </span>
-          </div>
-        </div>
-      </div>
+      </Panel>
     </>
   );
 }

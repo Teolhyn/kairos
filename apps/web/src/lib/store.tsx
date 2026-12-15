@@ -1,32 +1,25 @@
 /**
- * App-wide state: wallet, Kairos client, live market snapshot, balances and
- * a tiny toast queue. One context keeps the pages simple.
+ * App-wide state: wallet, Kairos client, live market snapshot and balances.
+ * Chain actions report progress through sonner toasts.
  */
 import { KairosClient, fromUnits, parseError } from "@kairos/sdk";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { deployment } from "./deployment";
 import { relay, type Snapshot } from "./relay";
 import { burnerKeypair, connectKit, disconnectKit, loadStoredWallet, signerFor, storeWallet, type StoredWallet } from "./wallet";
-
-export interface Toast {
-  id: number;
-  kind: "pending" | "ok" | "error";
-  text: string;
-  link?: string;
-}
 
 interface Store {
   wallet?: StoredWallet;
   client: KairosClient;
   snapshot?: Snapshot;
   balances: Record<string, bigint>;
-  toasts: Toast[];
   connect(kind: "kit" | "burner"): Promise<void>;
   disconnect(): void;
   refresh(): void;
   /** Runs a chain action with pending / success / error toasts. Returns undefined on failure. */
   act<T>(label: string, fn: () => Promise<T>, success?: (r: T) => string): Promise<T | undefined>;
-  notify(kind: Toast["kind"], text: string): void;
+  notify(kind: "ok" | "error", text: string): void;
   tick: number;
 }
 
@@ -36,20 +29,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [wallet, setWallet] = useState<StoredWallet | undefined>(loadStoredWallet);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [balances, setBalances] = useState<Record<string, bigint>>({});
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [tick, setTick] = useState(0);
-  const seq = useRef(0);
 
   const client = useMemo(
     () => new KairosClient(deployment, wallet ? signerFor(wallet, deployment.networkPassphrase) : undefined),
     [wallet],
   );
 
-  const notify = useCallback((kind: Toast["kind"], text: string) => {
-    const id = ++seq.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, text }]);
-    if (kind !== "pending") setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6_000);
-    return id;
+  const notify = useCallback((kind: "ok" | "error", text: string) => {
+    if (kind === "ok") toast.success(text);
+    else toast.error(text);
   }, []);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -107,23 +96,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const act = useCallback(
     async <T,>(label: string, fn: () => Promise<T>, success?: (r: T) => string) => {
-      const id = notify("pending", `${label}…`);
+      const id = toast.loading(`${label}…`);
       try {
         const r = await fn();
-        setToasts((t) => t.filter((x) => x.id !== id));
-        notify("ok", success ? success(r) : `${label}: done`);
+        toast.success(success ? success(r) : `${label}: done`, { id });
         setTick((x) => x + 1);
         return r;
       } catch (e) {
-        setToasts((t) => t.filter((x) => x.id !== id));
-        notify("error", `${label}: ${parseError(e).message}`);
+        toast.error(label, { id, description: parseError(e).message });
         return undefined;
       }
     },
-    [notify],
+    [],
   );
 
-  const value: Store = { wallet, client, snapshot, balances, toasts, connect, disconnect, refresh, act, notify, tick };
+  const value: Store = { wallet, client, snapshot, balances, connect, disconnect, refresh, act, notify, tick };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
