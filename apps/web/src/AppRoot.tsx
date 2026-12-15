@@ -1,5 +1,4 @@
 import { BookOpen, ChartCandlestick, Compass, Landmark, Wallet } from "lucide-react";
-import { useEffect } from "react";
 import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { Account } from "@/components/Account";
 import { Logo } from "@/components/kit";
@@ -27,8 +26,8 @@ function Spots({ className }: { className?: string }) {
   return (
     <div className={cn("scrollbar-none flex items-center gap-4 overflow-x-auto text-xs whitespace-nowrap", className)}>
       {deployment.underlyings.map((u) => (
-        <span key={u} className="text-muted-foreground">
-          {u} <b className="num font-semibold text-foreground">{snapshot ? px(snapshot.spots[u]) : "—"}</b>
+        <span key={u} className="label">
+          {u} <b className="num ml-1 font-normal text-foreground">{snapshot ? px(snapshot.spots[u]) : "–"}</b>
         </span>
       ))}
     </div>
@@ -36,39 +35,29 @@ function Spots({ className }: { className?: string }) {
 }
 
 function Shell() {
-  // The app is dark; the landing page and docs stay on paper.
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.add("dark");
-    return () => {
-      // Palettes that are dark on every page keep the class.
-      if (html.dataset.palette !== "wisteria") html.classList.remove("dark");
-    };
-  }, []);
-
   return (
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-40 border-b bg-background">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-13 max-w-[1480px] items-center gap-3 px-3 sm:px-6">
           <Link to="/" aria-label="Kairos home">
             <Logo />
           </Link>
-          <nav className="ml-6 hidden h-full items-stretch gap-5 md:flex">
+          <nav className="ml-8 hidden h-full items-stretch gap-6 md:flex">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center border-b-2 border-transparent pt-0.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
-                    isActive && "border-signal text-foreground",
+                    "-mb-px flex items-center border-b border-transparent text-[13px] text-muted-foreground transition-colors hover:text-foreground",
+                    isActive && "border-foreground text-foreground",
                   )
                 }
               >
                 {n.label}
               </NavLink>
             ))}
-            <Link to="/docs" className="flex items-center pt-0.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+            <Link to="/docs" className="flex items-center text-[13px] text-muted-foreground hover:text-foreground">
               Docs
             </Link>
           </nav>
@@ -80,10 +69,10 @@ function Shell() {
             <Account />
           </div>
         </div>
-        <Spots className="border-t px-3 py-1.5 sm:px-6 lg:hidden" />
+        <Spots className="border-t px-3 py-2 sm:px-6 lg:hidden" />
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-3 pt-4 pb-28 sm:px-6 sm:pt-6 md:pb-10">
+      <main className="mx-auto max-w-[1480px] px-3 pt-5 pb-28 sm:px-6 sm:pt-8 md:pb-12">
         <Routes>
           <Route path="trade" element={<Trade />} />
           <Route path="directional" element={<Directional />} />
@@ -102,19 +91,19 @@ function Shell() {
               to={n.to}
               className={({ isActive }) =>
                 cn(
-                  "flex flex-col items-center gap-1 pt-2 pb-1 text-[11px] font-medium text-muted-foreground",
-                  isActive && "text-signal",
+                  "relative flex flex-col items-center gap-1 pt-2.5 pb-1 text-[10px] text-muted-foreground",
+                  isActive && "text-foreground before:absolute before:top-0 before:h-px before:w-8 before:bg-foreground",
                 )
               }
             >
-              <n.icon className="size-5" />
+              <n.icon className="size-[18px]" strokeWidth={1.5} />
               {n.label}
             </NavLink>
           ))}
         </div>
       </nav>
 
-      <Toaster position="top-center" richColors closeButton />
+      <Toaster position="top-center" closeButton />
     </div>
   );
 }

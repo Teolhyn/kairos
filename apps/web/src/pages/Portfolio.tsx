@@ -177,8 +177,8 @@ export default function Portfolio() {
             ["Est. value", `${nf(totalValue, 2)}`],
             ["Open orders", String(orders.length)],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-xl border bg-card p-3 sm:p-4">
-              <div className="eyebrow mb-1">{k}</div>
+            <div key={k} className="rounded-md border p-3 sm:p-4">
+              <div className="label mb-1">{k}</div>
               <div className="num text-lg font-semibold sm:text-xl">{v}</div>
             </div>
           ))}

@@ -139,7 +139,7 @@ export default function Directional() {
                 key={d}
                 onClick={() => (setDir(d), reset())}
                 className={cn(
-                  "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors",
+                  "flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors",
                   dir === d ? on : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -175,7 +175,7 @@ export default function Directional() {
                 {candidates.map((c) => (
                   <SelectItem key={c.id} value={String(c.id)} className="num">
                     {fmtStrike(legs(c)[0])} → {fmtStrike(legs(c)[1])}
-                    {c.id === suggested?.id && <span className="text-xs text-signal">suggested</span>}
+                    {c.id === suggested?.id && <span className="label">suggested</span>}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -201,7 +201,7 @@ export default function Directional() {
               </Hint>
             </div>
           ) : quote && quoteLeft > 0 ? (
-            <div className="space-y-3 rounded-lg border border-signal/40 bg-signal/5 p-3">
+            <div className="space-y-3 rounded-md border border-foreground p-3">
               <KV label="Firm quote">{Math.ceil(quoteLeft)}s left</KV>
               <KV label="You pay">{fromUnits(BigInt(quote.quote.premium), 2)} USDC</KV>
               <KV label="Taker fee (0.30%)">{fromUnits(BigInt(quote.fee), 4)} USDC</KV>

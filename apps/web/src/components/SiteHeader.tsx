@@ -15,11 +15,11 @@ const LINKS = [
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:h-16 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-[1240px] items-center gap-4 px-4 sm:px-6">
         <Link to="/" aria-label="Kairos home">
           <Logo />
         </Link>
-        <nav className="ml-6 hidden items-center gap-6 text-sm md:flex">
+        <nav className="ml-8 hidden items-center gap-6 text-[13px] md:flex">
           {LINKS.map((l) =>
             l.href.startsWith("/#") ? (
               <a key={l.href} href={l.href} className="text-muted-foreground transition-colors hover:text-foreground">
@@ -33,7 +33,7 @@ export function SiteHeader() {
           )}
         </nav>
         <Button asChild size="sm" className="ml-auto">
-          <Link to="/app/trade">Open the app</Link>
+          <Link to="/app/trade">Launch app</Link>
         </Button>
         <Sheet>
           <SheetTrigger asChild>

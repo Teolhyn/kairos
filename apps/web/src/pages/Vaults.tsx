@@ -52,7 +52,7 @@ export default function Vaults() {
       </PageHeader>
       <div className="space-y-4">
         {!vaults
-          ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-72 rounded-xl" />)
+          ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-72 rounded-md" />)
           : vaults.map((v) => <VaultCard key={v.id} v={v} />)}
       </div>
     </>
@@ -101,16 +101,16 @@ function VaultCard({ v }: { v: VaultRow }) {
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{v.strategy === "call" ? "Covered call" : "Cash-secured put"}</Badge>
           <Badge variant="secondary">{v.asset}</Badge>
-          {round ? <Badge className="bg-signal/15 text-signal">Round #{round.index} live</Badge> : <Badge variant="outline">Idle</Badge>}
+          {round ? <Badge variant="outline" className="gap-1.5"><span className="size-1.5 rounded-full bg-up" />Round {round.index} live</Badge> : <Badge variant="outline">Idle</Badge>}
         </div>
-        <h2 className="font-display text-2xl">{v.name}</h2>
+        <h2 className="text-2xl font-medium tracking-[-0.03em]">{v.name}</h2>
         <Hint>
           {v.strategy === "call"
             ? `Holds ${v.asset} and sells calls at least ${v.info.params.min_otm_bps / 100}% above spot. It earns premium in ${v.asset} and gives up any rally beyond the strike.`
             : `Holds USDC and sells ${v.underlying} puts at least ${v.info.params.min_otm_bps / 100}% below spot. It earns premium in USDC and buys ${v.underlying} at the strike if the price falls below it.`}
         </Hint>
         <div>
-          <div className="font-display num text-4xl text-signal">{apr !== undefined ? pct(apr) : "—"}</div>
+          <div className={cn("num text-5xl font-medium tracking-[-0.05em]", apr !== undefined ? "text-up" : "text-faint")}>{apr !== undefined ? pct(apr) : "–"}</div>
           <div className="text-xs text-muted-foreground">realized APR over {v.history.length} rounds</div>
         </div>
       </div>
@@ -124,7 +124,7 @@ function VaultCard({ v }: { v: VaultRow }) {
           <Stat label="Queued">{nf(n7(v.info.pending_deposits), 2)}</Stat>
         </div>
         {round ? (
-          <div className="rounded-lg bg-muted/50 px-3 py-1">
+          <div className="rounded-md border border-rule px-3 py-1">
             <KV label={`Round #${round.index}`}>
               {v.underlying} {px(n7(round.strike))} {v.strategy === "call" ? "call" : "put"}, {expiryLabel(Number(round.expiry))}
             </KV>
@@ -139,10 +139,10 @@ function VaultCard({ v }: { v: VaultRow }) {
             </KV>
           </div>
         ) : (
-          <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">Idle between rounds: deposits and withdrawals are instant.</p>
+          <p className="rounded-md border border-dashed px-3 py-2.5 text-sm text-muted-foreground">Idle between rounds: deposits and withdrawals are instant.</p>
         )}
         <div>
-          <div className="eyebrow mb-2">Net premium per round</div>
+          <div className="label mb-2">Net premium per round</div>
           <div className="flex h-12 items-end gap-1">
             {lastRounds.length === 0 ? (
               <span className="text-xs text-muted-foreground">No completed rounds yet.</span>
