@@ -18,7 +18,7 @@ import { PORT, deployment, log, reader, sleep } from "./env.js";
 import { FaucetError, drip } from "./faucet.js";
 import { entries, indexFills } from "./indexer.js";
 import { listLadders, pushMockPrices, runVaults, settleExpired } from "./keeper.js";
-import { QuoteError, collectExpired, quote, quoteBook, sign } from "./maker.js";
+import { QuoteError, collectExpired, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
 import { getSnapshot, refreshSeries, refreshSnapshot } from "./market.js";
 
 const app = new Hono();
@@ -113,6 +113,7 @@ if (!disabled.has("keeper")) {
   });
 }
 if (!disabled.has("maker")) {
+  await drainRetiredBooks().catch((e) => log("maker", `draining retired books failed: ${e.message}`));
   void loop("maker", 60_000, async () => {
     await quoteBook();
     await collectExpired();

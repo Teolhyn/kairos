@@ -57,6 +57,7 @@ fn sell_to_open_then_taker_buy_pays_maker_and_fee() {
     let (m, t) = (f.trader(), f.trader());
     let r = f.ask(&m, 2 * CENT, 100 * ONE); // writes 100 puts: 20 USDC collateral
     assert_eq!(r.rested, 100 * ONE);
+    let ask_id = r.order_id;
     assert_eq!(f.core.short_balance(&f.put, &m), 100 * ONE);
     assert_eq!(f.core.long_balance(&f.put, &f.book.address), 100 * ONE);
 
@@ -69,7 +70,7 @@ fn sell_to_open_then_taker_buy_pays_maker_and_fee() {
     assert_eq!(f.usdc.balance(&f.treasury), 24_000);
     // Maker: paid 20 collateral, received 0.8 premium.
     assert_eq!(f.spent(&m), 20 * ONE - 8 * ONE / 10);
-    assert_eq!(f.book.get_order(&1).size, 60 * ONE);
+    assert_eq!(f.book.get_order(&ask_id).size, 60 * ONE);
     assert_eq!(f.usdc.balance(&f.book.address), 0);
 
     let s = f.book.series_stats(&f.put);
@@ -241,4 +242,23 @@ fn only_admin_sets_min_notional() {
     let f = Fixture::new();
     f.env.mock_auths(&[]);
     assert!(f.book.try_set_min_notional(&1).is_err());
+}
+
+#[test]
+fn order_ids_encode_where_the_order_rests() {
+    let f = Fixture::new();
+    let (b, s) = (f.trader(), f.trader());
+    let bid = f.bid(&b, 5 * CENT, 10 * ONE).order_id;
+    let ask = f.ask(&s, 9 * CENT, 10 * ONE).order_id;
+    assert_ne!(bid, ask);
+    for (id, side) in [(bid, Side::Buy), (ask, Side::Sell)] {
+        let o = f.book.get_order(&id);
+        assert_eq!((o.id, o.series_id, o.side), (id, f.put, side));
+        assert_eq!(id >> 32, f.put as u64);
+    }
+    // No per-order storage entry: the order lives in its book side only.
+    assert_eq!(f.book.orders(&f.put, &Side::Buy, &10).get(0).unwrap().id, bid);
+    f.book.cancel_order(&b, &bid);
+    assert_eq!(f.book.try_get_order(&bid), Err(Ok(crate::Error::OrderNotFound.into())));
+    assert_eq!(f.book.get_order(&ask).size, 10 * ONE);
 }

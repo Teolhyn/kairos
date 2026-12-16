@@ -13,7 +13,7 @@ use crate::{
     errors::Error,
     events,
     storage,
-    types::{BookEntry, Order, PlaceResult, TimeInForce},
+    types::{Order, PlaceResult, TimeInForce},
 };
 
 /// Most book entries one call may touch (fills plus self-trade cancels).
@@ -57,7 +57,7 @@ pub fn place(
     let sid = series.id;
     let opp = side.opposite();
     let mut book = storage::book(env, sid, opp);
-    let top_crosses = |b: &Vec<BookEntry>| b.first().is_some_and(|e| crosses(side, price, e.price));
+    let top_crosses = |b: &Vec<Order>| b.first().is_some_and(|e| crosses(side, price, e.price));
 
     if tif == TimeInForce::PostOnly && top_crosses(&book) {
         panic_with_error!(env, Error::WouldCross);
@@ -70,8 +70,7 @@ pub fn place(
     let mut steps = 0;
     while remaining > 0 && steps < MAX_FILLS && top_crosses(&book) {
         steps += 1;
-        let top = book.pop_front().unwrap();
-        let mut maker = storage::order(env, top.id).unwrap();
+        let mut maker = book.pop_front().unwrap();
         if maker.owner == *owner {
             // Self-trade prevention: the resting order is cancelled.
             release(env, &maker);
@@ -101,8 +100,7 @@ pub fn place(
             release(env, &maker);
             forget(env, &maker);
         } else {
-            storage::set_order(env, &maker);
-            book.push_front(BookEntry { size: maker.size, ..top });
+            book.push_front(maker);
         }
     }
     storage::set_book(env, sid, opp, &book);
@@ -197,7 +195,7 @@ fn rest(env: &Env, owner: &Address, sid: u32, side: Side, price: i128, size: i12
     if mine.len() >= MAX_OPEN_ORDERS_PER_USER {
         panic_with_error!(env, Error::TooManyOrders);
     }
-    let id = storage::next_order_id(env);
+    let id = storage::next_order_id(env, sid, side);
     let order = Order {
         id,
         owner: owner.clone(),
@@ -208,8 +206,7 @@ fn rest(env: &Env, owner: &Address, sid: u32, side: Side, price: i128, size: i12
         escrow,
         created_at: env.ledger().timestamp(),
     };
-    storage::set_order(env, &order);
-    entries.insert(insert_index(&entries, side, price), BookEntry { price, id, size });
+    entries.insert(insert_index(entries.iter().map(|o| o.price), side, price), order);
     storage::set_book(env, sid, side, &entries);
     mine.push_back(id);
     storage::set_user_orders(env, owner, &mine);
@@ -234,9 +231,8 @@ fn release(env: &Env, order: &Order) {
     .publish(env);
 }
 
-/// Deletes an order and its owner index entry. Book entries are the caller's job.
+/// Drops an order from its owner's index. Book entries are the caller's job.
 fn forget(env: &Env, order: &Order) {
-    storage::remove_order(env, order.id);
     let mut mine = storage::user_orders(env, &order.owner);
     if let Some(i) = mine.first_index_of(order.id) {
         mine.remove(i);
@@ -261,11 +257,9 @@ pub fn purge(env: &Env, sid: u32, max: u32) -> u32 {
     for side in [Side::Buy, Side::Sell] {
         let mut entries = storage::book(env, sid, side);
         while n < max {
-            let Some(e) = entries.pop_front() else { break };
-            if let Some(o) = storage::order(env, e.id) {
-                release(env, &o);
-                forget(env, &o);
-            }
+            let Some(o) = entries.pop_front() else { break };
+            release(env, &o);
+            forget(env, &o);
             n += 1;
         }
         storage::set_book(env, sid, side, &entries);

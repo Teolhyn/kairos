@@ -1,8 +1,5 @@
 //! Pure matching rules: no storage, no tokens. Unit-tested in isolation.
 use kairos_shared::types::Side;
-use soroban_sdk::Vec;
-
-use crate::types::BookEntry;
 
 /// Price grid: 0.0001 USDC.
 pub const TICK: i128 = 1_000;
@@ -28,12 +25,13 @@ fn better(side: Side, a: i128, b: i128) -> bool {
     }
 }
 
-/// Index at which a new order at `price` joins `side`: after every order at
-/// the same or a better price (price-time priority).
-pub fn insert_index(entries: &Vec<BookEntry>, side: Side, price: i128) -> u32 {
+/// Index at which a new order at `price` joins `side`, given the prices
+/// resting there best first: after every order at the same or a better price
+/// (price-time priority).
+pub fn insert_index(prices: impl IntoIterator<Item = i128>, side: Side, price: i128) -> u32 {
     let mut i = 0;
-    for e in entries.iter() {
-        if better(side, price, e.price) {
+    for p in prices {
+        if better(side, price, p) {
             return i;
         }
         i += 1;
@@ -44,14 +42,9 @@ pub fn insert_index(entries: &Vec<BookEntry>, side: Side, price: i128) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::{vec, Env};
 
-    fn entries(env: &Env, prices: &[i128]) -> Vec<BookEntry> {
-        let mut v = vec![env];
-        for (i, p) in prices.iter().enumerate() {
-            v.push_back(BookEntry { price: *p, id: i as u64 + 1, size: 1 });
-        }
-        v
+    fn entries(prices: &[i128]) -> impl Iterator<Item = i128> + '_ {
+        prices.iter().copied()
     }
 
     #[test]
@@ -66,22 +59,20 @@ mod tests {
 
     #[test]
     fn bids_sort_descending_fifo() {
-        let env = Env::default();
-        let bids = entries(&env, &[300, 200, 200, 100]);
-        assert_eq!(insert_index(&bids, Side::Buy, 400), 0);
-        assert_eq!(insert_index(&bids, Side::Buy, 200), 3); // behind both 200s
-        assert_eq!(insert_index(&bids, Side::Buy, 150), 3);
-        assert_eq!(insert_index(&bids, Side::Buy, 50), 4);
+        let bids = [300, 200, 200, 100];
+        assert_eq!(insert_index(entries(&bids), Side::Buy, 400), 0);
+        assert_eq!(insert_index(entries(&bids), Side::Buy, 200), 3); // behind both 200s
+        assert_eq!(insert_index(entries(&bids), Side::Buy, 150), 3);
+        assert_eq!(insert_index(entries(&bids), Side::Buy, 50), 4);
     }
 
     #[test]
     fn asks_sort_ascending_fifo() {
-        let env = Env::default();
-        let asks = entries(&env, &[100, 200, 200, 300]);
-        assert_eq!(insert_index(&asks, Side::Sell, 50), 0);
-        assert_eq!(insert_index(&asks, Side::Sell, 200), 3);
-        assert_eq!(insert_index(&asks, Side::Sell, 400), 4);
-        assert_eq!(insert_index(&Vec::new(&env), Side::Sell, 1), 0);
+        let asks = [100, 200, 200, 300];
+        assert_eq!(insert_index(entries(&asks), Side::Sell, 50), 0);
+        assert_eq!(insert_index(entries(&asks), Side::Sell, 200), 3);
+        assert_eq!(insert_index(entries(&asks), Side::Sell, 400), 4);
+        assert_eq!(insert_index(entries(&[]), Side::Sell, 1), 0);
     }
 
     #[test]

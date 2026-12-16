@@ -55,4 +55,6 @@ pub enum Error {
     OraclePriceAvailable = 24,
     /// The underlying config is unusable (token decimals, price age or oracle).
     InvalidUnderlying = 25,
+    /// `migrate_holdings` has already run.
+    AlreadyMigrated = 26,
 }

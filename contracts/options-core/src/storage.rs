@@ -5,7 +5,7 @@ use kairos_shared::{
 };
 use soroban_sdk::{contracttype, Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 
-use crate::types::{PriceSource, SeriesKey, SeriesTotals, UnderlyingConfig};
+use crate::types::{Holding, PriceSource, SeriesKey, SeriesTotals, UnderlyingConfig};
 
 /// Most series an account's position index tracks; beyond it balances are
 /// still correct, just not listed by `positions`.
@@ -23,6 +23,11 @@ pub enum DataKey {
     Fees,
     NextSeriesId,
     Underlyings,
+    /// First series id whose balances live in `Holding` entries. Older series
+    /// keep the legacy `Long` / `Short` / `WriterCollateral` entries. Set to 1
+    /// by the constructor; unset only on a core upgraded from before holdings
+    /// existed, until `migrate_holdings` runs.
+    HoldingsFrom,
     // persistent
     Lister(Address),
     Underlying(Symbol),
@@ -31,10 +36,12 @@ pub enum DataKey {
     Totals(u32),
     Settlement(u32),
     SeriesPriceSource(u32),
+    Holding(u32, Address),
+    Positions(Address),
+    // legacy (series below `HoldingsFrom`)
     Long(u32, Address),
     Short(u32, Address),
     WriterCollateral(u32, Address),
-    Positions(Address),
 }
 
 // ---- generic helpers --------------------------------------------------------
@@ -205,28 +212,77 @@ pub fn set_settlement(env: &Env, id: u32, s: &Settlement) {
 
 // ---- balances ---------------------------------------------------------------
 
+pub fn holdings_from(env: &Env) -> Option<u32> {
+    env.storage().instance().get(&DataKey::HoldingsFrom)
+}
+
+pub fn set_holdings_from(env: &Env, id: u32) {
+    env.storage().instance().set(&DataKey::HoldingsFrom, &id);
+}
+
+/// Whether series `id` keeps its balances in the legacy per-field entries.
+fn legacy(env: &Env, id: u32) -> bool {
+    holdings_from(env).is_none_or(|from| id < from)
+}
+
+pub fn holding(env: &Env, id: u32, who: &Address) -> Holding {
+    if legacy(env, id) {
+        return Holding {
+            long: get_p(env, &DataKey::Long(id, who.clone())).unwrap_or(0),
+            short: get_p(env, &DataKey::Short(id, who.clone())).unwrap_or(0),
+            collateral: get_p(env, &DataKey::WriterCollateral(id, who.clone())).unwrap_or(0),
+        };
+    }
+    get_p(env, &DataKey::Holding(id, who.clone())).unwrap_or_default()
+}
+
+/// Writes a holding, deleting the entry when it is all zero.
+fn put_holding(env: &Env, id: u32, who: &Address, h: &Holding) {
+    let key = DataKey::Holding(id, who.clone());
+    if h.long == 0 && h.short == 0 && h.collateral == 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        set_p(env, &key, h);
+    }
+}
+
 pub fn long(env: &Env, id: u32, who: &Address) -> i128 {
-    get_p(env, &DataKey::Long(id, who.clone())).unwrap_or(0)
+    holding(env, id, who).long
 }
 
 pub fn set_long(env: &Env, id: u32, who: &Address, v: i128) {
-    set_amount(env, &DataKey::Long(id, who.clone()), v);
+    if legacy(env, id) {
+        return set_amount(env, &DataKey::Long(id, who.clone()), v);
+    }
+    let mut h = holding(env, id, who);
+    h.long = v;
+    put_holding(env, id, who, &h);
 }
 
 pub fn short(env: &Env, id: u32, who: &Address) -> i128 {
-    get_p(env, &DataKey::Short(id, who.clone())).unwrap_or(0)
+    holding(env, id, who).short
 }
 
 pub fn set_short(env: &Env, id: u32, who: &Address, v: i128) {
-    set_amount(env, &DataKey::Short(id, who.clone()), v);
+    if legacy(env, id) {
+        return set_amount(env, &DataKey::Short(id, who.clone()), v);
+    }
+    let mut h = holding(env, id, who);
+    h.short = v;
+    put_holding(env, id, who, &h);
 }
 
 pub fn writer_collateral(env: &Env, id: u32, who: &Address) -> i128 {
-    get_p(env, &DataKey::WriterCollateral(id, who.clone())).unwrap_or(0)
+    holding(env, id, who).collateral
 }
 
 pub fn set_writer_collateral(env: &Env, id: u32, who: &Address, v: i128) {
-    set_amount(env, &DataKey::WriterCollateral(id, who.clone()), v);
+    if legacy(env, id) {
+        return set_amount(env, &DataKey::WriterCollateral(id, who.clone()), v);
+    }
+    let mut h = holding(env, id, who);
+    h.collateral = v;
+    put_holding(env, id, who, &h);
 }
 
 // ---- position index ---------------------------------------------------------
@@ -247,7 +303,8 @@ pub fn index_position(env: &Env, who: &Address, id: u32) {
 
 /// Removes `id` from the index once the account holds nothing in it.
 pub fn unindex_if_empty(env: &Env, who: &Address, id: u32) {
-    if long(env, id, who) != 0 || short(env, id, who) != 0 {
+    let h = holding(env, id, who);
+    if h.long != 0 || h.short != 0 {
         return;
     }
     let mut ids = position_ids(env, who);

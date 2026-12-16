@@ -36,6 +36,8 @@ export interface Deployment {
   underlyings: string[];
   vaults: VaultInfoConfig[];
   accounts: { admin: string; keeper: string; maker: string; issuer: string };
+  /** Contracts replaced by a redeploy; the relay drains its own orders from them. */
+  retired?: { orderbook?: string[] };
 }
 
 export const SECONDS_PER_LEDGER = 5;

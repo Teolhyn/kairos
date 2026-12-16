@@ -100,6 +100,8 @@ impl OptionsCore {
             &env,
             &FeeConfig { treasury, taker_bps: 30, settlement_bps: 10, vault_performance_bps: 1_000 },
         );
+        // Fresh deployments keep every series in `Holding` entries.
+        storage::set_holdings_from(&env, 1);
         storage::bump_instance(&env);
     }
 
@@ -172,6 +174,22 @@ impl OptionsCore {
     pub fn upgrade(env: Env, wasm_hash: BytesN<32>) {
         access::require_admin(&env);
         env.deployer().update_current_contract(ContractExecutable::Wasm(wasm_hash));
+    }
+
+    /// One-time step after upgrading a core that predates `Holding` entries.
+    /// Until it runs, every series uses the legacy entries (so an upgraded
+    /// core behaves exactly as before); afterwards series listed so far keep
+    /// them and later series use one `Holding` per account. Fresh
+    /// deployments start migrated.
+    pub fn migrate_holdings(env: Env) -> u32 {
+        access::require_admin(&env);
+        if storage::holdings_from(&env).is_some() {
+            panic_with_error!(&env, Error::AlreadyMigrated);
+        }
+        let from = storage::series_count(&env) + 1;
+        storage::set_holdings_from(&env, from);
+        storage::bump_instance(&env);
+        from
     }
 
     // ---- listing -----------------------------------------------------------
@@ -480,12 +498,8 @@ impl OptionsCore {
     pub fn positions(env: Env, owner: Address) -> Vec<Position> {
         let mut out = Vec::new(&env);
         for id in storage::position_ids(&env, &owner).iter() {
-            out.push_back(Position {
-                series_id: id,
-                long: storage::long(&env, id, &owner),
-                short: storage::short(&env, id, &owner),
-                collateral: storage::writer_collateral(&env, id, &owner),
-            });
+            let h = storage::holding(&env, id, &owner);
+            out.push_back(Position { series_id: id, long: h.long, short: h.short, collateral: h.collateral });
         }
         out
     }

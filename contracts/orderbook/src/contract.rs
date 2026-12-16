@@ -141,11 +141,8 @@ impl OrderBook {
 
     /// Resting orders on one side, best first.
     pub fn orders(env: Env, series_id: u32, side: Side, limit: u32) -> Vec<Order> {
-        let mut out = Vec::new(&env);
-        for e in storage::book(&env, series_id, side).iter().take(limit.min(MAX_VIEW) as usize) {
-            out.push_back(load(&env, e.id));
-        }
-        out
+        let book = storage::book(&env, series_id, side);
+        book.slice(0..book.len().min(limit.min(MAX_VIEW)))
     }
 
     /// Aggregated price levels on one side, best first.

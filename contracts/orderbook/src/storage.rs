@@ -5,7 +5,7 @@ use kairos_shared::{
 };
 use soroban_sdk::{contracttype, Address, Env, IntoVal, TryFromVal, Val, Vec};
 
-use crate::types::{BookEntry, Order, SeriesStats, VenueStats};
+use crate::types::{Order, SeriesStats, VenueStats};
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,7 +18,10 @@ pub enum DataKey {
     Stats,
     MinNotional,
     // persistent
-    Order(u64),
+    /// Resting orders of one series and side, best first. Orders live only
+    /// here (no per-order entry), so placing one touches entries known before
+    /// its id is assigned and concurrent placements never invalidate each
+    /// other's footprint.
     Book(u32, Side),
     UserOrders(Address),
     SeriesStats(u32),
@@ -79,10 +82,22 @@ pub fn set_min_notional(env: &Env, v: i128) {
     env.storage().instance().set(&DataKey::MinNotional, &v);
 }
 
-pub fn next_order_id(env: &Env) -> u64 {
-    let id: u64 = env.storage().instance().get(&DataKey::NextOrderId).unwrap_or(0) + 1;
-    env.storage().instance().set(&DataKey::NextOrderId, &id);
-    id
+/// Low bits of an order id: a venue-wide sequence number.
+const SEQ_BITS: u32 = 31;
+
+/// A new order id for `series_id`/`side`. The id encodes where the order
+/// rests (`series_id << 32 | side << 31 | seq`), so it can be found from the
+/// id alone; `seq` only has to be unique within one book side.
+pub fn next_order_id(env: &Env, series_id: u32, side: Side) -> u64 {
+    let seq: u64 = env.storage().instance().get(&DataKey::NextOrderId).unwrap_or(0) + 1;
+    env.storage().instance().set(&DataKey::NextOrderId, &seq);
+    ((series_id as u64) << 32) | ((side as u64) << SEQ_BITS) | (seq & ((1 << SEQ_BITS) - 1)).max(1)
+}
+
+/// Where an order id says its order rests.
+pub fn locate(id: u64) -> (u32, Side) {
+    let side = if (id >> SEQ_BITS) & 1 == 1 { Side::Sell } else { Side::Buy };
+    ((id >> 32) as u32, side)
 }
 
 pub fn stats(env: &Env) -> VenueStats {
@@ -93,24 +108,18 @@ pub fn set_stats(env: &Env, s: &VenueStats) {
     env.storage().instance().set(&DataKey::Stats, s);
 }
 
+/// Finds a resting order by id.
 pub fn order(env: &Env, id: u64) -> Option<Order> {
-    get_p(env, &DataKey::Order(id))
+    let (series_id, side) = locate(id);
+    book(env, series_id, side).iter().find(|o| o.id == id)
 }
 
-pub fn set_order(env: &Env, o: &Order) {
-    set_p(env, &DataKey::Order(o.id), o);
-}
-
-pub fn remove_order(env: &Env, id: u64) {
-    env.storage().persistent().remove(&DataKey::Order(id));
-}
-
-pub fn book(env: &Env, series_id: u32, side: Side) -> Vec<BookEntry> {
+pub fn book(env: &Env, series_id: u32, side: Side) -> Vec<Order> {
     get_p(env, &DataKey::Book(series_id, side)).unwrap_or(Vec::new(env))
 }
 
-pub fn set_book(env: &Env, series_id: u32, side: Side, entries: &Vec<BookEntry>) {
-    set_vec(env, &DataKey::Book(series_id, side), entries);
+pub fn set_book(env: &Env, series_id: u32, side: Side, orders: &Vec<Order>) {
+    set_vec(env, &DataKey::Book(series_id, side), orders);
 }
 
 pub fn user_orders(env: &Env, owner: &Address) -> Vec<u64> {

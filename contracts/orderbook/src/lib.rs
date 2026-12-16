@@ -25,4 +25,4 @@ mod test;
 
 pub use contract::{OrderBook, OrderBookClient};
 pub use errors::Error;
-pub use types::{BookEntry, Level, Order, PlaceResult, SeriesStats, TimeInForce, Top, VenueStats};
+pub use types::{Level, Order, PlaceResult, SeriesStats, TimeInForce, Top, VenueStats};

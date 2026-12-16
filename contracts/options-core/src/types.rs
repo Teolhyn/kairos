@@ -50,6 +50,17 @@ pub struct SeriesTotals {
     pub collateral: i128,
 }
 
+/// One account's balances in one series, stored as a single entry so a trade
+/// creates (and pays rent for) one entry per account instead of three.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Holding {
+    pub long: i128,
+    pub short: i128,
+    /// Collateral this account locked as a writer.
+    pub collateral: i128,
+}
+
 /// One account's exposure to one series.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

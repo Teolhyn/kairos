@@ -14,7 +14,7 @@ pub enum TimeInForce {
     PostOnly = 2,
 }
 
-/// A resting order.
+/// A resting order. Stored inline in its book side.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Order {
@@ -29,17 +29,6 @@ pub struct Order {
     /// USDC still escrowed (buy orders; `0` for sells, whose escrow is `size` longs).
     pub escrow: i128,
     pub created_at: u64,
-}
-
-/// Compact book entry: price and remaining size are stored inline so
-/// matching, insertion and depth views never load orders they do not touch.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BookEntry {
-    pub price: i128,
-    pub id: u64,
-    /// Mirrors the order's remaining size.
-    pub size: i128,
 }
 
 /// Outcome of `place_order`.

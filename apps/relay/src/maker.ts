@@ -14,6 +14,7 @@
  */
 import {
   OptionKind,
+  OrderBookClient,
   Side,
   TimeInForce,
   fee,
@@ -26,7 +27,7 @@ import {
   type Series,
 } from "@kairos/sdk";
 import { randomBytes } from "node:crypto";
-import { Mutex, bookMakers, deployment, log, maker, makerSigner, reader, type BookMaker } from "./env.js";
+import { bookMakers, deployment, log, maker, makerSigner, reader, type BookMaker } from "./env.js";
 import { fairValue, getSeries, spotOf } from "./market.js";
 
 const RFQ_SPREAD_BPS = 400;
@@ -234,25 +235,6 @@ export async function quoteBook() {
   await Promise.all(assignments().map(({ m, underlyings }) => m.lock.run(() => quoteFor(m, underlyings, minNotional))));
 }
 
-/**
- * The book numbers orders from one global counter, and a placement's
- * simulated footprint names the next id. Two placements in the same ledger
- * therefore collide and the later one fails on-chain, so the makers place
- * one order at a time between them (cancels stay parallel). A taker's order
- * can still collide; a fresh simulation fixes that.
- */
-const placeLock = new Mutex();
-function place<T>(fn: () => Promise<T>): Promise<T> {
-  return placeLock.run(async () => {
-    try {
-      return await fn();
-    } catch (e) {
-      if (!/failed on-chain/.test((e as Error).message)) throw e;
-      return fn();
-    }
-  });
-}
-
 async function quoteFor(m: BookMaker, underlyings: string[], minNotional: number) {
   const now = Math.floor(Date.now() / 1000);
   const targets = quotedSeries(now, underlyings);
@@ -292,11 +274,11 @@ async function quoteFor(m: BookMaker, underlyings: string[], minNotional: number
         if (askFree) Object.assign(r, { askId: undefined, ask: undefined });
       }
       if (redoBid && bidFree && wantBid && (r.ask === undefined || bid < r.ask)) {
-        const res = await place(() => m.client.placeOrder(s.id, Side.Buy, toFixed7(bid), size, TimeInForce.PostOnly));
+        const res = await m.client.placeOrder(s.id, Side.Buy, toFixed7(bid), size, TimeInForce.PostOnly);
         Object.assign(r, { bidId: BigInt(res.order_id), bid });
       }
       if (redoAsk && askFree && wantAsk && (r.bid === undefined || ask > r.bid)) {
-        const res = await place(() => m.client.sellToOpen(s.id, toFixed7(ask), size, TimeInForce.PostOnly));
+        const res = await m.client.sellToOpen(s.id, toFixed7(ask), size, TimeInForce.PostOnly);
         Object.assign(r, { askId: BigInt(res.order_id), ask });
       }
       if (redoBid || redoAsk) replaced++;
@@ -306,6 +288,30 @@ async function quoteFor(m: BookMaker, underlyings: string[], minNotional: number
     resting.set(s.id, r);
   }
   if (replaced) log(m.name, `requoted ${replaced} of ${targets.length} series`);
+}
+
+/**
+ * Cancels the makers' orders on order books this deployment has retired, so
+ * their escrow (USDC and longs) comes back after a redeploy. Runs at start-up.
+ */
+export async function drainRetiredBooks() {
+  for (const old of deployment.retired?.orderbook ?? []) {
+    await Promise.all(
+      bookMakers.map((m) =>
+        m.lock.run(async () => {
+          const book = new OrderBookClient(m.client.opts(old));
+          const orders = await m.client.read(book.user_orders({ owner: m.address }), "orderbook").catch(() => []);
+          let n = 0;
+          for (const o of orders) {
+            await m.client
+              .send(book.cancel_order({ owner: m.address, order_id: BigInt(o.id) }), "orderbook")
+              .then(() => n++, (e) => log(m.name, `retired cancel ${o.id} failed: ${(e as Error).message}`));
+          }
+          if (n) log(m.name, `cancelled ${n} order(s) on retired book ${old.slice(0, 6)}…`);
+        }),
+      ),
+    );
+  }
 }
 
 /** Recycles collateral: redeems and settles every maker's expired positions. */
