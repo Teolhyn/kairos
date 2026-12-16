@@ -23,7 +23,7 @@ On the first run on testnet it writes `vault-bot.config.json`, creates a key in 
 
 ```json
 {
-  "network": "testnet-auction",
+  "network": "testnet",
   "secretEnv": "KAIROS_VAULT_BOT_SECRET",
   "keyFile": ".kairos-vault-bot-key",
   "vaults": [],
@@ -34,7 +34,7 @@ On the first run on testnet it writes `vault-bot.config.json`, creates a key in 
 
 | Key | What it does |
 |---|---|
-| `network` | Deployment file to use: `deployments/<network>.json`, or a path. |
+| `network` | Deployment file to use: `deployments/<network>.json`, or a path. The `NETWORK` environment variable overrides it. |
 | `secretEnv`, `keyFile` | Where the key comes from, as for the market maker. |
 | `vaults` | Vault ids to run. Empty runs every vault in the deployment. |
 | `intervalSec` | Pause between passes. |

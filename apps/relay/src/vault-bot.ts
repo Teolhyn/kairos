@@ -35,7 +35,7 @@ export interface VaultBotConfig {
 }
 
 const DEFAULTS: VaultBotConfig = {
-  network: "testnet-auction",
+  network: "testnet",
   secretEnv: "KAIROS_VAULT_BOT_SECRET",
   keyFile: ".kairos-vault-bot-key",
   vaults: [],
@@ -50,7 +50,8 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 
 
 async function main() {
   const { cfg, path } = loadConfig(DEFAULTS, "vault-bot.config.json", log);
-  const d = loadDeployment(cfg.network);
+  // NETWORK (as for the relay) overrides the config file.
+  const d = loadDeployment(process.env.NETWORK ?? cfg.network);
   const testnet = d.network.startsWith("testnet");
   const kp = loadKey(cfg.secretEnv, cfg.keyFile, path, testnet, log);
   const client = new KairosClient(d, keypairSigner(kp, d.networkPassphrase));

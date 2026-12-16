@@ -88,7 +88,9 @@ app.post("/faucet", async (c) => {
   return this.toString();
 };
 
-serve({ fetch: app.fetch, port: PORT }, () => log("relay", `listening on :${PORT} (${deployment.network})`));
+// BIND=127.0.0.1 keeps the relay private behind a reverse proxy (see scripts/server).
+const hostname = process.env.BIND;
+serve({ fetch: app.fetch, port: PORT, hostname }, () => log("relay", `listening on ${hostname ?? ""}:${PORT} (${deployment.network})`));
 
 async function loop(name: string, everyMs: number, fn: () => Promise<unknown>) {
   for (;;) {
