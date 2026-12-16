@@ -22,6 +22,27 @@ function sellNow(s: SeriesView, net: number, settled: boolean, mark: number): nu
   return 0;
 }
 
+/** Units for an on-chain amount in `asset`: USDC to the cent, underlyings finer. */
+const amount = (x: number, asset: string) => `${nf(x, asset === "USDC" || x >= 100 ? 2 : x >= 0.01 ? 4 : 6)} ${asset}`;
+
+/**
+ * What settlement moves, in the series' collateral asset: calls pay out in
+ * the underlying (USD payoff / settlement price), puts and spreads in USDC.
+ */
+function settlementFlows(s: SeriesView, long: number, short: number, collateral: number) {
+  if (s.settlement === undefined) return undefined;
+  const usd = pnlAtExpiry(s, s.settlement, 0, true);
+  const asset = s.kind === 0 ? s.underlying : "USDC";
+  const per = s.kind === 0 ? usd / s.settlement : usd;
+  return {
+    asset,
+    /** Paid to the holder on redeem, after the settlement fee. */
+    payout: long * per * (1 - SETTLE),
+    /** Collateral returned when the short settles. */
+    unlock: Math.max(collateral - short * per, 0),
+  };
+}
+
 /** Everything the UI shows about one position, computed once. */
 function view(p: Position, s: SeriesView, entry: EntryView | undefined, now: number) {
   const long = Number(p.long) / 1e7;
@@ -30,6 +51,9 @@ function view(p: Position, s: SeriesView, entry: EntryView | undefined, now: num
   const settled = s.settlement !== undefined;
   const mark = settled ? pnlAtExpiry(s, s.settlement!, 0, true) : s.fair;
   const net = long - short;
+  const flows = settlementFlows(s, long, short, Number(p.collateral) / 1e7);
+  // A settled long-only position that pays nothing: redeeming it only tidies the list.
+  const worthless = !!flows && long > 0 && short === 0 && flows.payout <= 0;
   // Only trust the entry when recorded fills explain the whole on-chain position.
   const known = !!entry && net !== 0 && Math.abs(entry.net - net) < 1e-6;
   return {
@@ -39,6 +63,8 @@ function view(p: Position, s: SeriesView, entry: EntryView | undefined, now: num
     short,
     expired,
     settled,
+    flows,
+    worthless,
     mark,
     net,
     value: net * mark,
@@ -46,14 +72,14 @@ function view(p: Position, s: SeriesView, entry: EntryView | undefined, now: num
     entry: known ? entry : undefined,
     pnl: known ? (mark - entry!.avgEntry) * net + entry!.realized : undefined,
     collateral: BigInt(p.collateral) > 0n ? fromUnits(BigInt(p.collateral), 4) : undefined,
-    status: settled ? `settled @ ${px(s.settlement!)}` : expired ? "awaiting settlement" : expiryLabel(s.expiry),
+    status: worthless ? `expired worthless @ ${px(s.settlement!)}` : settled ? `settled @ ${px(s.settlement!)}` : expired ? "awaiting settlement" : expiryLabel(s.expiry),
   };
 }
 type Row = ReturnType<typeof view>;
 
 function Actions({ r }: { r: Row }) {
   const { client, act } = useStore();
-  const { s, p, long, short, expired, settled } = r;
+  const { s, p, long, short, expired, settled, flows } = r;
   const closable = !expired && long > 0 && short > 0;
   const btn = "h-7 px-2.5 text-xs";
   return (
@@ -83,14 +109,17 @@ function Actions({ r }: { r: Row }) {
           Settle
         </Button>
       )}
-      {settled && long > 0 && (
+      {flows && long > 0 && flows.payout > 0 && (
         <Button className={btn} onClick={() => act("Redeem", () => client.redeem(s.id))}>
-          Redeem
+          Redeem {amount(flows.payout, flows.asset)}
         </Button>
       )}
-      {settled && short > 0 && (
+      {flows && long > 0 && flows.payout <= 0 && short > 0 && (
+        <span className="self-center text-xs text-muted-foreground">longs expired worthless</span>
+      )}
+      {flows && short > 0 && (
         <Button className={btn} onClick={() => act("Settle short", () => client.settleShort(s.id))}>
-          Unlock collateral
+          {flows.unlock > 0 ? `Unlock ${amount(flows.unlock, flows.asset)}` : "Settle short"}
         </Button>
       )}
     </div>
@@ -142,7 +171,7 @@ export default function Portfolio() {
     <PageHeader title="Portfolio">
       A filled trade is a position and can't be cancelled. To exit before expiry, <b className="text-foreground">sell</b> your options (or{" "}
       <b className="text-foreground">buy back</b> ones you wrote, then <b className="text-foreground">close</b>). After expiry the series
-      settles at the oracle price: redeem longs, and unlock what's left of the collateral on shorts.
+      settles at the oracle price: redeem longs that finished in the money, and unlock what's left of the collateral on shorts.
     </PageHeader>
   );
 
@@ -157,14 +186,20 @@ export default function Portfolio() {
     );
   }
 
-  const rows: Row[] = positions
+  const all: Row[] = positions
     .map((p) => ({ p, s: byId.get(p.series_id) }))
     .filter((r): r is { p: Position; s: SeriesView } => !!r.s && (BigInt(r.p.long) > 0n || BigInt(r.p.short) > 0n))
     .sort((a, b) => a.s.expiry - b.s.expiry)
     .map(({ p, s }) => view(p, s, entries[s.id], now));
+  const rows = all.filter((r) => !r.worthless);
+  const worthless = all.filter((r) => r.worthless);
+  const clear = (ids: number[]) =>
+    act(ids.length > 1 ? `Clear ${ids.length} positions` : "Clear position", async () => {
+      for (const id of ids) await client.redeem(id);
+    });
 
   const totalValue = rows.reduce((a, r) => a + r.value, 0);
-  const totalPnl = rows.reduce((a, r) => a + (r.pnl ?? 0), 0);
+  const totalPnl = all.reduce((a, r) => a + (r.pnl ?? 0), 0);
   const td = "px-3 py-2 text-right num";
 
   return (
@@ -198,7 +233,7 @@ export default function Portfolio() {
         >
           {rows.length === 0 ? (
             <Empty>
-              No positions yet. <Link to="/app/trade" className="text-foreground underline underline-offset-4">Find a trade</Link>
+              {worthless.length ? "No open positions." : "No positions yet."} <Link to="/app/trade" className="text-foreground underline underline-offset-4">Find a trade</Link>
             </Empty>
           ) : (
             <>
@@ -286,6 +321,45 @@ export default function Portfolio() {
             </>
           )}
         </Panel>
+
+        {worthless.length > 0 && (
+          <Panel
+            title="Expired worthless"
+            meta={
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                title="Removes them from this list. Pays nothing; each costs a small network fee."
+                onClick={() => clear(worthless.map((r) => r.s.id))}
+              >
+                Clear all
+              </Button>
+            }
+          >
+            <p className="border-b px-4 py-2.5 text-xs text-muted-foreground">
+              These settled out of the money and pay nothing. There's no need to redeem them: clearing only removes them from your list.
+            </p>
+            <ul className="divide-y">
+              {worthless.map((r) => (
+                <li key={r.s.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-muted-foreground">{r.s.name}</div>
+                    <div className="num text-xs text-faint">
+                      long {nf(r.long, 4)}, settled @ {px(r.s.settlement!)}
+                    </div>
+                  </div>
+                  <div className="num text-right text-sm">
+                    <Pnl r={r} />
+                  </div>
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => clear([r.s.id])}>
+                    Clear
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
 
         <Panel title="Open orders" meta={String(orders.length)}>
           {orders.length === 0 ? (
