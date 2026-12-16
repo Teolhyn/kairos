@@ -60,21 +60,21 @@
   ],
   "vaults": [
     {
-      "id": "CAKIRT3KOTC64TW4QZSIBJJQCCOQUYRZQZQOLHOXPOZRCRYZ75FKJIYZ",
+      "id": "CDDP33KV42LMKAZNPYA344IZ7ZYFH4AEUX3S4NIDSHK6EBW6EKRQ3HTW",
       "name": "XLM Covered Call",
       "underlying": "XLM",
       "strategy": "call",
       "asset": "XLM"
     },
     {
-      "id": "CB366C4LNDXG5ZJCHJJKJTTEBJKMHK3BKGKKCWHAPFPKHCRDJGIHR2ZY",
+      "id": "CA3KXDJ5WSAT5C4JUZ2GSYWPW3EZC6ZGZRUUD53F3GNNUJPEIOCIJ3RE",
       "name": "ETH Covered Call",
       "underlying": "ETH",
       "strategy": "call",
       "asset": "ETH"
     },
     {
-      "id": "CCPP2RSTVXIJZUBOGJ5FCSHVEOQSV5VHL7E453UX6C3NSCHCQ3VFOC7M",
+      "id": "CAMYKVJQKMCZCAJYEMV5FGCZM4W3EF5UD2Q4BNSFQ53AMVLR4RXODJCP",
       "name": "BTC Cash-Secured Put",
       "underlying": "BTC",
       "strategy": "put",
