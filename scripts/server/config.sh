@@ -12,3 +12,12 @@ PORT="${PORT:-8790}"
 NETWORK="${NETWORK:-testnet}"
 # The server's main Caddyfile, which gets one `import` line for this install.
 CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
+
+# One SSH connection for the whole run, so a password is asked once (an SSH
+# key, `ssh-copy-id user@server`, avoids it entirely).
+SSH_OPTS=(-o ControlMaster=auto -o "ControlPath=$HOME/.ssh/kairos-%C" -o ControlPersist=120)
+# Opens the shared connection (asks for the password, if any) and closes it on exit.
+ssh_open() {
+  ssh "${SSH_OPTS[@]}" -fN "$1"
+  trap "ssh ${SSH_OPTS[*]} -O exit '$1' 2>/dev/null || true" EXIT
+}

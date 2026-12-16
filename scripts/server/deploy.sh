@@ -32,15 +32,16 @@ if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" 
 fi
 
 echo "==> uploading $ROOT to $HOST:~/$STAGE (https://$DOMAIN, $NETWORK)"
-ssh "$HOST" "mkdir -p ~/$STAGE && chmod 700 ~/.kairos-stage"
-rsync -az --delete \
+ssh_open "$HOST"
+ssh "${SSH_OPTS[@]}" "$HOST" "mkdir -p ~/$STAGE && chmod 700 ~/.kairos-stage"
+rsync -az -e "ssh ${SSH_OPTS[*]}" --delete \
   --exclude='.git' --exclude='node_modules/' --exclude='target/' --exclude='dist/' \
   --exclude='.claude/' --exclude='.stellar-keys/' --exclude='apps/relay/data/' \
   --exclude='test_snapshots/' --exclude='*.log' --exclude='.DS_Store' \
   --exclude='.env.*' --exclude='maker.config.json' --exclude='.kairos-maker-key' \
   "$ROOT/" "$HOST:$STAGE/src/"
-rsync -az "$HERE/remote.sh" "$HOST:$STAGE/remote.sh"
+rsync -az -e "ssh ${SSH_OPTS[*]}" "$HERE/remote.sh" "$HOST:$STAGE/remote.sh"
 
 echo "==> installing on $HOST (sudo may ask for your password)"
 # shellcheck disable=SC2029 # expand the settings locally on purpose
-ssh -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" install"
+ssh "${SSH_OPTS[@]}" -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" install"

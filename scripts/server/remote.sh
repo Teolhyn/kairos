@@ -41,10 +41,17 @@ install() {
 
   say "checking tools"
   command -v rsync >/dev/null || die "rsync missing: apt install rsync"
-  command -v node >/dev/null || die "Node.js missing: install Node 22 or newer (e.g. https://github.com/nodesource/distributions)"
-  local major
-  major=$(node -p 'process.versions.node.split(".")[0]')
-  [ "$major" -ge 22 ] || die "Node $(node -v) is too old: need 22 or newer"
+  # The services run as their own user, so Node must be installed system-wide
+  # (an nvm install lives in one user's home and is not on PATH here).
+  local major=0
+  command -v node >/dev/null && major=$(node -p 'process.versions.node.split(".")[0]')
+  if [ "$major" -lt 22 ]; then
+    command -v apt-get >/dev/null || die "need Node 22+ installed system-wide (not via nvm)"
+    say "installing Node 22 system-wide from NodeSource (found: ${major/#0/none})"
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+    apt-get install -y nodejs >/dev/null
+    hash -r
+  fi
   if ! command -v pnpm >/dev/null; then
     local want
     want=$(node -p "require('$src/package.json').packageManager.split('@')[1]")
