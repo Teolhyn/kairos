@@ -464,7 +464,7 @@ export function Landing() {
       <footer className="border-t">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-4 px-4 py-8 text-[13px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span className="flex items-center gap-4">
-            <Logo className="text-foreground" />
+            <Logo className="my-2 h-14" />
             <span className="label">Stellar testnet</span>
           </span>
           <span className="flex gap-6">

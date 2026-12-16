@@ -100,7 +100,27 @@ export class KairosClient {
     try {
       const tx = await p;
       const sent = await tx.signAndSend();
-      return unwrap(sent.result);
+      try {
+        return unwrap(sent.result);
+      } catch (e) {
+        // The RPC occasionally reports SUCCESS without a return value; the
+        // transaction did land, so fetch it again and decode the value.
+        const res = sent.getTransactionResponse;
+        if (!(e instanceof TypeError) || !res || !sent.sendTransactionResponse) throw e;
+        if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
+          // The SDK reads a failed transaction's (absent) return value; say what happened instead.
+          throw new Error(`transaction failed on-chain (${sent.sendTransactionResponse.hash})`);
+        }
+        if (res.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw e;
+        for (let i = 0; i < 3; i++) {
+          const again = await this.server.getTransaction(sent.sendTransactionResponse.hash);
+          if (again.status === rpc.Api.GetTransactionStatus.SUCCESS && again.returnValue) {
+            return unwrap(tx.options.parseResultXdr(again.returnValue) as T);
+          }
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        throw e;
+      }
     } catch (e) {
       throw parseError(e, contract);
     }

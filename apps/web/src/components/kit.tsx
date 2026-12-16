@@ -8,16 +8,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
 /** The mark is a long call's payoff: flat at the loss, then rising (blue). */
+/** The Kairos wordmark with its orbit. The orbit is drawn past the text, so give it room vertically. */
 export function Logo({ className }: { className?: string }) {
-  return (
-    <span className={cn("inline-flex items-center gap-2 text-[17px] font-semibold tracking-[-0.03em]", className)}>
-      <svg viewBox="0 0 22 16" className="h-4 w-[22px]" aria-hidden>
-        <path d="M1 12.5 H10" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square" />
-        <path d="M10 12.5 L21 2" fill="none" stroke="var(--up)" strokeWidth="2.5" strokeLinecap="square" />
-      </svg>
-      Kairos
-    </span>
-  );
+  return <img src="/logo.png" alt="Kairos" width={720} height={329} draggable={false} className={cn("block h-12 w-auto select-none", className)} />;
 }
 
 export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {

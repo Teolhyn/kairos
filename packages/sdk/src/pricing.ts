@@ -50,7 +50,7 @@ export function blackScholes(call: boolean, spot: number, strike: number, t: num
 }
 
 /** Base annualized vols used by the demo market maker. */
-export const BASE_VOL: Record<string, number> = { XLM: 0.8, BTC: 0.5, ETH: 0.65 };
+export const BASE_VOL: Record<string, number> = { XLM: 0.8, BTC: 0.5, ETH: 0.65, SOL: 0.75, XRP: 0.85 };
 
 /** A symmetric smile: vol rises with |ln(K/S)|, puts a bit richer (skew). */
 export function smileVol(underlying: string, spot: number, strike: number): number {

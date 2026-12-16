@@ -47,7 +47,7 @@ export function Account() {
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">
-            Testnet only. Burners get XLM from friendbot; use the faucet for test USDC, BTC and ETH.
+            Testnet only. Burners get XLM from friendbot; use the faucet for test USDC and the other assets.
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -55,7 +55,7 @@ export function Account() {
   }
 
   const trust = () => act("Add trustlines", () => client.addTrustlines(missing));
-  const drip = () => act("Faucet", () => relay.faucet(wallet.address), () => "Test USDC, BTC and ETH sent");
+  const drip = () => act("Faucet", () => relay.faucet(wallet.address), () => "Test funds sent");
 
   return (
     <DropdownMenu>

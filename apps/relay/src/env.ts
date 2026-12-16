@@ -49,6 +49,29 @@ export class Mutex {
 export const keeperLock = new Mutex();
 export const makerLock = new Mutex();
 
+/**
+ * Accounts that rest quotes on the order book. The book caps open orders per
+ * account, so more underlyings means more accounts: the main maker plus any
+ * MAKER2_SECRET, MAKER3_SECRET, … in the environment. Each one quotes its own
+ * share of the underlyings.
+ */
+export interface BookMaker {
+  name: string;
+  address: string;
+  client: KairosClient;
+  lock: Mutex;
+}
+export const bookMakers: BookMaker[] = [
+  { name: "maker", address: keys.maker.publicKey(), client: maker, lock: makerLock },
+  ...[2, 3, 4, 5]
+    .map((n) => process.env[`MAKER${n}_SECRET`])
+    .filter((s): s is string => !!s)
+    .map((s, i) => {
+      const kp = Keypair.fromSecret(s);
+      return { name: `maker${i + 2}`, address: kp.publicKey(), client: new KairosClient(deployment, keypairSigner(kp, pass)), lock: new Mutex() };
+    }),
+];
+
 export const log = (scope: string, ...args: unknown[]) =>
   console.log(new Date().toISOString().slice(11, 19), `[${scope}]`, ...args);
 

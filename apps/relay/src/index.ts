@@ -6,10 +6,10 @@
  *   GET  /vaults            vault state, live round and history
  *   POST /rfq/quote         firm quote for 1–4 legs
  *   POST /rfq/sign          maker signs the taker's simulated fill
- *   POST /faucet            test USDC / BTC / ETH
+ *   POST /faucet            test USDC and underlyings
  *   GET  /entries/:address  average entry price and realized P&L per series
  *
- * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (90s).
+ * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (60s).
  */
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
@@ -113,7 +113,7 @@ if (!disabled.has("keeper")) {
   });
 }
 if (!disabled.has("maker")) {
-  void loop("maker", 90_000, async () => {
+  void loop("maker", 60_000, async () => {
     await quoteBook();
     await collectExpired();
   });

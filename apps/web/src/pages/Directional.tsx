@@ -118,15 +118,11 @@ export default function Directional() {
           <Segmented
             value={underlying}
             onChange={(u) => (setUnderlying(u), reset())}
-            options={deployment.underlyings.map((u) => ({
-              value: u,
-              label: (
-                <span>
-                  {u} <span className="num text-xs text-muted-foreground">{px(snapshot?.spots[u] ?? 0)}</span>
-                </span>
-              ),
-            }))}
+            options={deployment.underlyings.map((u) => ({ value: u, label: u }))}
           />
+          <p className="label -mt-2">
+            {underlying} spot <span className="num text-foreground">${px(spot)}</span>
+          </p>
 
           <div className="grid grid-cols-2 gap-3">
             {(

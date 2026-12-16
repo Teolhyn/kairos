@@ -24,10 +24,14 @@ const NAV = [
 function Spots({ className }: { className?: string }) {
   const { snapshot } = useStore();
   return (
-    <div className={cn("scrollbar-none flex items-center gap-4 overflow-x-auto text-xs whitespace-nowrap", className)}>
+    <div
+      className={cn("scrollbar-none flex items-center gap-4 overflow-x-auto text-xs whitespace-nowrap", className)}
+      aria-label="Oracle prices in USD"
+      title="Oracle prices in USD"
+    >
       {deployment.underlyings.map((u) => (
         <span key={u} className="label">
-          {u} <b className="num ml-1 font-normal text-foreground">{snapshot ? px(snapshot.spots[u]) : "–"}</b>
+          {u} <b className="num ml-1 font-normal text-foreground">{snapshot ? `$${px(snapshot.spots[u])}` : "–"}</b>
         </span>
       ))}
     </div>
@@ -38,7 +42,7 @@ function Shell() {
   return (
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-40 border-b bg-background">
-        <div className="mx-auto flex h-13 max-w-[1480px] items-center gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1480px] items-center gap-3 px-3 sm:px-6">
           <Link to="/" aria-label="Kairos home">
             <Logo />
           </Link>

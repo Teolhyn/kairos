@@ -61,8 +61,10 @@ export default function Trade() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, params, setParams]);
 
-  // Default selection: the nearest-the-money call.
+  // Default selection: the nearest-the-money call. Never over a pending deep link,
+  // which lands in the same commit and would otherwise be overwritten.
   useEffect(() => {
+    if (params.get("series")) return;
     if (series && series.underlying === underlying && series.expiry === exp) return;
     const calls = atExpiry.filter((s) => s.kind === 0);
     if (!calls.length) return;
@@ -86,12 +88,12 @@ export default function Trade() {
       <div className="min-w-0 space-y-4">
         {/* Market bar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <Segmented
               className="w-auto"
               value={underlying}
               onChange={(u) => (setUnderlying(u), setExpiry(undefined))}
-              options={deployment.underlyings.map((u) => ({ value: u, label: u, className: "px-4" }))}
+              options={deployment.underlyings.map((u) => ({ value: u, label: u, className: "px-3" }))}
             />
             <div>
               <div className="num text-2xl leading-none font-medium">{px(spot)}</div>
@@ -388,7 +390,9 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   const { wallet, client, act } = useStore();
   const { positions } = useAccount();
   const vanilla = isVanilla(series);
-  const [venue, setVenue] = useState<Venue>(vanilla ? "book" : "rfq");
+  // The book only helps when someone rests on the other side; otherwise ask the maker over RFQ.
+  const bookFor = (sd: "buy" | "sell") => vanilla && (sd === "buy" ? series.ask : series.bid) > 0;
+  const [venue, setVenue] = useState<Venue>(bookFor(side) ? "book" : "rfq");
   const [size, setSize] = useState("1");
   const [price, setPrice] = useState(() => (side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
   const [quote, setQuote] = useState<QuoteResponse>();
@@ -398,6 +402,7 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   useEffect(() => {
     setPrice((side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
     setQuote(undefined);
+    setVenue(bookFor(side) ? "book" : "rfq");
   }, [side, series.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const held = Number(positions.find((p) => p.series_id === series.id)?.long ?? 0n) / 1e7;

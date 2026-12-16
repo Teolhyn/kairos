@@ -1,8 +1,10 @@
-/** Testnet faucet: test USDC, BTC and ETH from the issuer (XLM comes from friendbot). */
+/** Testnet faucet: test USDC and underlyings from the issuer (XLM comes from friendbot). */
 import { Asset, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { deployment, keys, reader, server } from "./env.js";
 
-const DRIP: Record<string, string> = { USDC: "25000", BTC: "0.5", ETH: "5" };
+const AMOUNTS: Record<string, string> = { USDC: "25000", BTC: "0.5", ETH: "5", SOL: "50", XRP: "2000" };
+/** Only assets this deployment actually issues. */
+const DRIP = Object.fromEntries(Object.entries(AMOUNTS).filter(([code]) => deployment.assets[code]?.issuer));
 const COOLDOWN_MS = 60 * 60 * 1000;
 /** Drips per hour across all addresses: new addresses are free to make, so the per-address cooldown alone limits nothing. */
 const GLOBAL_PER_HOUR = 120;

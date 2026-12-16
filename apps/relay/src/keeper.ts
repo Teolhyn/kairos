@@ -136,7 +136,7 @@ export async function runVaults() {
 const walk: Record<string, number> = {};
 export async function pushMockPrices() {
   if (deployment.oracle.kind !== "mock") return;
-  const seed: Record<string, number> = { XLM: 0.25, BTC: 100_000, ETH: 3_500 };
+  const seed: Record<string, number> = { XLM: 0.25, BTC: 100_000, ETH: 3_500, SOL: 150, XRP: 2 };
   const oracle = new OracleClient(keeper.opts(deployment.oracle.address));
   await keeperLock.run(async () => {
     const ts = Math.floor(Date.now() / 1000) - 2;

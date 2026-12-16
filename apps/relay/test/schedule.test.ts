@@ -18,14 +18,24 @@ describe("schedule", () => {
     expect(niceStep(2344)).toBe(2500);
     expect(niceStep(0.006)).toBe(0.01);
     expect(niceStep(72.7)).toBe(100);
-    expect(strikeLadder(46_884)).toEqual([42_500, 45_000, 47_500, 50_000, 52_500]);
-    expect(strikeLadder(0.1217)).toEqual([0.1, 0.11, 0.12, 0.13, 0.14]);
+    expect(strikeLadder(46_884)).toEqual([40_000, 42_500, 45_000, 47_500, 50_000, 52_500, 55_000]);
+    expect(strikeLadder(0.1217)).toEqual([0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15]);
+    expect(strikeLadder(55.64, 1)).toEqual([50, 55, 60]);
   });
 
-  it("builds calls, puts and two spreads per expiry", () => {
+  it("builds calls, puts and a range of spreads per expiry", () => {
     const specs = specsFor("BTC", 46_884, [1, 2]);
-    expect(specs).toHaveLength(24);
-    const cs = specs.find((s) => s.kind === OptionKind.CallSpread)!;
-    expect([cs.strike, cs.strike2]).toEqual([475_000_000_000n, 525_000_000_000n]);
+    const one = specs.filter((s) => s.expiry === 1);
+    const pair = (s: { strike: bigint; strike2: bigint }) => [Number(s.strike) / 1e7, Number(s.strike2) / 1e7];
+    expect(one.filter((s) => s.kind === OptionKind.Call)).toHaveLength(7);
+    expect(one.filter((s) => s.kind === OptionKind.Put)).toHaveLength(7);
+    // ATM is 47,500: bull spreads start from 45,000 up, bear spreads end at 50,000 or below.
+    expect(one.filter((s) => s.kind === OptionKind.CallSpread).map(pair)).toEqual([
+      [45_000, 47_500], [45_000, 50_000], [47_500, 50_000], [47_500, 52_500], [50_000, 52_500], [50_000, 55_000], [52_500, 55_000],
+    ]);
+    expect(one.filter((s) => s.kind === OptionKind.PutSpread).map(pair)).toEqual([
+      [40_000, 42_500], [40_000, 45_000], [42_500, 45_000], [42_500, 47_500], [45_000, 47_500], [45_000, 50_000], [47_500, 50_000],
+    ]);
+    expect(specs).toHaveLength(2 * 28);
   });
 });

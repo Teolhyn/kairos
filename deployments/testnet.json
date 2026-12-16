@@ -37,12 +37,26 @@
       "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
       "decimals": 7,
       "native": true
+    },
+    "SOL": {
+      "code": "SOL",
+      "contract": "CBFVPJCIKSJ6WNREE6L62S5F35NBKDMOQM4OEXDX2QTZHYWH5SF6GBXM",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    },
+    "XRP": {
+      "code": "XRP",
+      "contract": "CBSLLTFJQXBAPUTTEXITZVHOXSYJYOOHPKVJXIYXDA7BG2JO4OVD62ZM",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
     }
   },
   "underlyings": [
     "XLM",
     "BTC",
-    "ETH"
+    "ETH",
+    "SOL",
+    "XRP"
   ],
   "vaults": [
     {

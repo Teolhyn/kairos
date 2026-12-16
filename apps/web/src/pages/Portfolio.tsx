@@ -13,14 +13,29 @@ import { useStore } from "@/lib/store";
 
 const TAKER = 0.003;
 const SETTLE = 0.001;
+/** The demo maker's RFQ quotes sit this far either side of fair value. */
+const RFQ_HALF_SPREAD = 0.02;
 
-/** What closing the position right now would return (USDC; negative = it costs you). */
-function sellNow(s: SeriesView, net: number, settled: boolean, mark: number): number | undefined {
-  if (settled) return mark * net * (net > 0 ? 1 - SETTLE : 1);
-  if (net > 0) return s.bid ? s.bid * net * (1 - TAKER) : undefined;
-  if (net < 0) return s.ask ? s.ask * net * (1 + TAKER) : undefined;
-  return 0;
+/**
+ * What closing the position right now would return (USDC; negative = it costs
+ * you): the best book price, or failing that an estimate of the maker's RFQ quote.
+ */
+function sellNow(s: SeriesView, net: number, settled: boolean, mark: number): { value: number; rfq: boolean } | undefined {
+  if (settled) return { value: mark * net * (net > 0 ? 1 - SETTLE : 1), rfq: false };
+  if (net > 0) {
+    if (s.bid) return { value: s.bid * net * (1 - TAKER), rfq: false };
+    return s.fair > 0 ? { value: s.fair * (1 - RFQ_HALF_SPREAD) * net * (1 - TAKER), rfq: true } : undefined;
+  }
+  if (net < 0) {
+    if (s.ask) return { value: s.ask * net * (1 + TAKER), rfq: false };
+    return s.fair > 0 ? { value: s.fair * (1 + RFQ_HALF_SPREAD) * net * (1 + TAKER), rfq: true } : undefined;
+  }
+  return { value: 0, rfq: false };
 }
+
+/** "Sell now" cell text: book prices plain, RFQ estimates marked. */
+const exitText = (r: { exit?: { value: number; rfq: boolean } }) =>
+  r.exit === undefined ? "—" : `${r.exit.rfq ? "≈" : ""}${nf(r.exit.value, 2)}${r.exit.rfq ? " RFQ" : ""}`;
 
 /** Units for an on-chain amount in `asset`: USDC to the cent, underlyings finer. */
 const amount = (x: number, asset: string) => `${nf(x, asset === "USDC" || x >= 100 ? 2 : x >= 0.01 ? 4 : 6)} ${asset}`;
@@ -247,7 +262,7 @@ export default function Portfolio() {
                     <Head tip="Average price you paid (or received, for shorts) per option, from your recorded fills. Fees excluded.">Avg entry</Head>
                     <Head tip="Model fair value per option now; after settlement, the actual payout.">Mark</Head>
                     <Head tip="Net options × mark.">Value</Head>
-                    <Head tip="What exiting right now returns: the best bid (or the cost of buying back at the ask), after the 0.30% fee.">Sell now</Head>
+                    <Head tip="What exiting right now would return after the 0.30% taker fee: the best order-book bid (or, for shorts, the cost of buying back at the ask). When the book is empty, an estimate of the market maker's RFQ quote (fair value ± 2%), marked ≈ RFQ.">Sell now</Head>
                     <Head tip="(Mark − avg entry) × net, plus anything already realized.">P&amp;L</Head>
                     <Head>Status</Head>
                     <Head> </Head>
@@ -264,7 +279,7 @@ export default function Portfolio() {
                       <TableCell className={td}>{px(r.mark)}</TableCell>
                       <TableCell className={td}>{nf(r.value, 2)}</TableCell>
                       <TableCell className={`${td} text-muted-foreground`}>
-                        {r.exit === undefined ? (r.net > 0 ? "no bid" : "no offer") : nf(r.exit, 2)}
+                        {exitText(r)}
                       </TableCell>
                       <TableCell className={td}>
                         <Pnl r={r} />
@@ -298,7 +313,7 @@ export default function Portfolio() {
                           ["Entry", r.entry ? `${r.entry.approx ? "≈" : ""}${px(r.entry.avgEntry)}` : "—"],
                           ["Mark", px(r.mark)],
                           ["Value", nf(r.value, 2)],
-                          ["Sell now", r.exit === undefined ? "—" : nf(r.exit, 2)],
+                          ["Sell now", exitText(r)],
                           ["Collateral", r.collateral ?? "—"],
                         ] as const
                       ).map(([k, v]) => (
