@@ -6,7 +6,15 @@
 #                              its keys (.env) and indexed data
 #
 # Expects NAME, DOMAIN, PORT, NETWORK, CADDYFILE and STAGE in the environment.
-# It touches only its own files and one `import` line in the Caddyfile.
+#
+# Two Caddy setups are handled:
+#   - Caddy on the host: writes <caddy dir>/<name>.caddy and adds one
+#     `import` line to the Caddyfile (backed up; restored if invalid).
+#   - Caddy in Docker whose Caddyfile imports $SITES_DIR/*/site.caddy (a
+#     host folder mounted at the same path): writes $SITES_DIR/<name>/ with
+#     site.caddy and the web build in www/, has the relay listen where the
+#     container can reach it, and reloads Caddy inside the container.
+# It touches nothing else.
 set -euo pipefail
 
 : "${NAME:?}" "${DOMAIN:?}" "${PORT:?}" "${NETWORK:?}" "${CADDYFILE:?}" "${STAGE:?}"
@@ -38,6 +46,50 @@ find_caddy() {
 }
 
 have_caddy() { command -v caddy >/dev/null && [ -f "$CADDYFILE" ]; }
+
+# A running Caddy container that imports per-site files from a folder shared
+# with the host. Sets DOCKER_CADDY, SITES_DIR, CADDY_CONF, GATEWAY, SUBNET
+# and points WEB, SNIPPET, BIND and UPSTREAM at it. CADDY_CONTAINER picks
+# the container when the name does not contain "caddy".
+detect_docker_caddy() {
+  DOCKER_CADDY=""
+  command -v docker >/dev/null || return 0
+  local c=${CADDY_CONTAINER:-}
+  [ -n "$c" ] || c=$(docker ps --format '{{.Names}}' | grep -i caddy | head -1 || true)
+  [ -n "$c" ] || return 0
+  local sites
+  sites=$(docker exec "$c" printenv SITES_DIR 2>/dev/null || true)
+  [ -n "$sites" ] && [ -d "$sites" ] || return 0
+  # The folder must be the same on both sides of the mount.
+  docker inspect "$c" --format '{{range .Mounts}}{{.Source}}={{.Destination}}{{"\n"}}{{end}}' | grep -qxF "$sites=$sites" || return 0
+  local net
+  net=$(docker inspect "$c" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | head -1)
+  DOCKER_CADDY=$c
+  SITES_DIR=$sites
+  CADDY_CONF=$(docker inspect "$c" --format '{{join .Config.Cmd " "}}' | sed -n 's/.*--config[ =]\([^ ]*\).*/\1/p')
+  CADDY_CONF=${CADDY_CONF:-/etc/caddy/Caddyfile}
+  GATEWAY=$(docker network inspect "$net" --format '{{(index .IPAM.Config 0).Gateway}}')
+  SUBNET=$(docker network inspect "$net" --format '{{(index .IPAM.Config 0).Subnet}}')
+  WEB="$SITES_DIR/$NAME/www"
+  SNIPPET="$SITES_DIR/$NAME/site.caddy"
+  UPSTREAM=$GATEWAY
+  # The container reaches the host on the network gateway; the relay's API is
+  # public through /api anyway.
+  [ "${BIND:-127.0.0.1}" = 127.0.0.1 ] && BIND=0.0.0.0
+  return 0
+}
+
+# Validates and reloads the Caddy in $DOCKER_CADDY; removes $SNIPPET on failure.
+docker_caddy_apply() {
+  if ! docker exec "$DOCKER_CADDY" caddy validate --config "$CADDY_CONF" --adapter caddyfile >/tmp/"$NAME"-caddy-validate.log 2>&1; then
+    rm -f "$SNIPPET"
+    cat /tmp/"$NAME"-caddy-validate.log >&2
+    die "Caddy rejected the config; removed $SNIPPET"
+  fi
+  docker exec "$DOCKER_CADDY" caddy reload --config "$CADDY_CONF" --adapter caddyfile
+}
+
+ufw_active() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; }
 
 # Validates the Caddyfile and reloads Caddy; restores $1 (a backup) on failure.
 caddy_apply() {
@@ -75,6 +127,13 @@ install() {
   fi
   local pnpm
   pnpm=$(command -v pnpm)
+
+  detect_docker_caddy
+  if [ -n "$DOCKER_CADDY" ]; then
+    say "Caddy runs in Docker ($DOCKER_CADDY): site in $SITES_DIR/$NAME, relay on $BIND:$PORT via $GATEWAY"
+    # Left over from installs before this mode existed.
+    rm -rf "/var/www/$NAME" "$APP/$NAME.caddy"
+  fi
 
   say "user and files"
   id -u "$NAME" >/dev/null 2>&1 ||
@@ -148,7 +207,8 @@ EOF
   systemctl restart "$NAME-vault-bot"
 
   say "Caddy"
-  find_caddy
+  [ -n "$DOCKER_CADDY" ] || find_caddy
+  mkdir -p "$(dirname "$SNIPPET")"
   cat >"$SNIPPET" <<EOF
 # Kairos ($NAME): written by scripts/server/remote.sh, removed by remove.sh.
 $DOMAIN {
@@ -163,7 +223,14 @@ $DOMAIN {
 	}
 }
 EOF
-  if have_caddy; then
+  if [ -n "$DOCKER_CADDY" ]; then
+    chmod -R a+rX "$SITES_DIR/$NAME"
+    if ufw_active; then
+      ufw allow from "$SUBNET" to any port "$PORT" proto tcp comment "$NAME relay for $DOCKER_CADDY" >/dev/null
+    fi
+    docker_caddy_apply
+    say "done: https://$DOMAIN"
+  elif have_caddy; then
     local backup
     backup="$CADDYFILE.bak-$NAME-$(date +%Y%m%d%H%M%S)"
     cp "$CADDYFILE" "$backup"
@@ -186,6 +253,15 @@ remove() {
   rm -f "$UNIT_DIR/$NAME-relay.service" "$UNIT_DIR/$NAME-vault-bot.service"
   systemctl daemon-reload
 
+  detect_docker_caddy
+  if [ -n "$DOCKER_CADDY" ]; then
+    say "Caddy ($DOCKER_CADDY)"
+    rm -rf "${SITES_DIR:?}/$NAME"
+    docker exec "$DOCKER_CADDY" caddy reload --config "$CADDY_CONF" --adapter caddyfile || true
+    if ufw_active; then
+      ufw delete allow from "$SUBNET" to any port "$PORT" proto tcp >/dev/null 2>&1 || true
+    fi
+  fi
   find_caddy
   if [ -f "$SNIPPET" ] || { [ -f "$CADDYFILE" ] && grep -qxF "$IMPORT" "$CADDYFILE"; }; then
     say "Caddy"

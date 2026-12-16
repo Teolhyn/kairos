@@ -11,7 +11,9 @@
 #   - runs the relay (127.0.0.1:<port>) and the vault bot as systemd units;
 #   - writes /etc/caddy/<name>.caddy and adds one `import` line to the
 #     Caddyfile (backed up; restored if Caddy rejects the result).
-# Other sites in the Caddyfile are left alone. Run it again to update.
+# If Caddy runs in Docker and imports $SITES_DIR/*/site.caddy, the site goes
+# in $SITES_DIR/<name>/ instead (site.caddy and www/) and Caddy is reloaded in
+# its container. Other sites are left alone. Run it again to update.
 #
 # Settings (name, domain, port, network) are in config.sh; override them in
 # the environment. Needs Node 22+ on the server, and rsync on both ends.
