@@ -21,6 +21,11 @@ pub const EXPIRY: u64 = T0 + 7 * DAY - (T0 + 7 * DAY) % 300;
 pub const AUCTION: u64 = 3_600;
 /// A call 20% out of the money at the starting spot of 0.25.
 pub const STRIKE: i128 = 3 * ONE / 10;
+/// The oracle's history swings this much (bps) every 5-minute record:
+/// realized volatility of about 81%.
+pub const SWING_BPS: i128 = 25;
+/// Realized volatility of that history, in bps: ln(1.0025) * sqrt(year / 300s).
+pub const HIST_VOL_BPS: u32 = 8_095;
 
 pub struct Fixture {
     pub env: Env,
@@ -40,8 +45,13 @@ pub fn params() -> VaultParams {
         max_otm_bps: 3_000,
         min_expiry_secs: DAY,
         max_expiry_secs: 8 * DAY,
-        start_premium_bps: 100,
-        floor_premium_bps: 10,
+        start_mult_bps: 13_000,
+        floor_mult_bps: 6_000,
+        vol_mult_bps: 10_000,
+        min_vol_bps: 1_000,
+        max_vol_bps: 30_000,
+        vol_records: 20,
+        min_vol_samples: 10,
         auction_secs: AUCTION,
         max_spot_move_bps: 200,
         min_fill_bps: 100,
@@ -104,9 +114,26 @@ impl Fixture {
         )
     }
 
-    pub fn set_price(&self, price: i128) {
+    /// Records `price` now, after `records` earlier 5-minute records that
+    /// alternate between `price` and `price` + [`SWING_BPS`].
+    pub fn set_price_with_history(&self, price: i128, records: u64) {
         let ts = self.env.ledger().timestamp();
-        self.oracle.set_price(&Asset::Other(Symbol::new(&self.env, "XLM")), &(price * 10_000_000), &ts);
+        let asset = Asset::Other(Symbol::new(&self.env, "XLM"));
+        let raw = price * 10_000_000;
+        let now = ts - ts % 300;
+        for i in (1..=records).rev() {
+            if now < i * 300 {
+                continue;
+            }
+            let p = if i % 2 == 1 { raw * (10_000 + SWING_BPS) / 10_000 } else { raw };
+            self.oracle.set_price(&asset, &p, &(now - i * 300));
+        }
+        self.oracle.set_price(&asset, &raw, &ts);
+    }
+
+    /// Records `price` now, with 20 records of history behind it.
+    pub fn set_price(&self, price: i128) {
+        self.set_price_with_history(price, 20);
     }
 
     /// Moves the clock to `ts` and records `price` there.

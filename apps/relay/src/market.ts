@@ -60,6 +60,12 @@ export interface AuctionView {
   price: string;
   startRate: string;
   floorRate: string;
+  /** The vault's on-chain value per option (vault asset) and the volatility (bps) it used. */
+  value: string;
+  volBps: number;
+  startMultBps: number;
+  floorMultBps: number;
+  volRecords: number;
   auctionStart: number;
   auctionSecs: number;
   startedAt: number;
@@ -190,6 +196,11 @@ export async function readAuctions(): Promise<AuctionView[]> {
         price: String(auction.price),
         startRate: String(round.start_rate),
         floorRate: String(round.floor_rate),
+        value: String(round.value),
+        volBps: Number(round.vol_bps),
+        startMultBps: Number(info.params.start_mult_bps),
+        floorMultBps: Number(info.params.floor_mult_bps),
+        volRecords: Number(info.params.vol_records),
         auctionStart: Number(round.auction_start),
         auctionSecs: Number(info.params.auction_secs),
         startedAt: Number(round.started_at),

@@ -133,16 +133,8 @@ pub fn isqrt(n: i128) -> Option<i128> {
     Some(x)
 }
 
-/// Seconds in a day, the unit vault auction rates are quoted per.
+/// Seconds in a day.
 pub const DAY_SECS: u64 = 86_400;
-
-/// A per-day auction rate in bps scaled to `tte` seconds to expiry, as a
-/// 7-decimal fraction of collateral: `bps / BPS * sqrt(tte / 1 day)`,
-/// rounded down.
-pub fn auction_rate(bps: u32, tte: u64) -> Option<i128> {
-    let root = isqrt((tte as i128).checked_mul(SCALE)?.checked_mul(SCALE)? / DAY_SECS as i128)?;
-    mul_div(bps as i128, root, BPS, Rounding::Down)
-}
 
 /// The auction's rate (7-decimal fraction of collateral) `elapsed` seconds
 /// after it started: linear from `start` to `floor` over `duration`, then flat.
@@ -176,9 +168,6 @@ mod tests {
 
     #[test]
     fn auction_rates() {
-        // 50 bps/day at one day to expiry is 0.5%; at 7 days, 0.5% * sqrt(7).
-        assert_eq!(auction_rate(50, DAY_SECS), Some(50_000));
-        assert_eq!(auction_rate(50, 7 * DAY_SECS), Some(132_287));
         assert_eq!(auction_rate_at(1_000, 100, 100, 0), Some(1_000));
         assert_eq!(auction_rate_at(1_000, 100, 100, 50), Some(550));
         assert_eq!(auction_rate_at(1_000, 100, 100, 100), Some(100));

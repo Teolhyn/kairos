@@ -10,14 +10,14 @@ Here is one round of the **XLM Covered Call** vault:
 
 1. **You deposit XLM.** Between rounds, shares are minted right away at the current share price. During a round, your deposit waits and joins at the next round's price.
 2. **A round starts.** Anyone may start it; normally the vault bot does, the moment the vault is idle. The series must be a call 3–15% out of the money against the oracle spot, inside the expiry window. The vault bot picks the soonest expiry and the strike closest to the money.
-3. **The vault auctions the calls.** The price per option starts above fair value and falls in a straight line to a floor over an hour, then stays there until an hour before expiry. Anyone can buy any part of what is left, at the price of the moment: one buyer may take 40% early at a higher price and another the rest later at a lower one. Each buy writes the options against the vault's XLM and mints them to the buyer, who pays **in XLM** plus the 0.30% taker fee. The protocol keeps a 10% performance fee on the premium.
-   - The floor and start scale with the square root of the days to expiry: a weekly option is worth more than a daily one.
-   - Sales pause if the strike gets closer than 3% to spot, or if spot moves more than 1.5% since the auction priced. Anyone may then re-price, which restarts the auction from the top at the new spot.
-   - On testnet the vault bot buys whatever is left at the floor after 10 minutes, so rounds always sell.
-4. **At expiry, the round settles.** Anyone can trigger this.
+3. **The vault values the call on-chain.** It reads the last 20 oracle prices (5 minutes apart, so the last ~100 minutes), measures their realized volatility, scales it by 1.1 (option buyers usually pay above realized volatility) and clamps it to 30–200%. It adds the same volatility smile the demo market maker uses, then prices the call with Black-Scholes from the oracle spot, the strike and the time left. Nothing here comes from the admin or a bot except those bounds.
+4. **The vault auctions the calls around that value.** The price per option starts at 1.3× the value and falls in a straight line to 0.6× over an hour, then stays there until an hour before expiry. Because the value already accounts for how far out of the money the strike is, how long is left and how volatile XLM has been, the auction is narrow for every strike. Anyone can buy any part of what is left, at the price of the moment: one buyer may take 40% early at a higher price and another the rest later at a lower one. Each buy writes the options against the vault's XLM and mints them to the buyer, who pays **in XLM** plus the 0.30% taker fee. The protocol keeps a 10% performance fee on the premium.
+   - Sales pause if the strike gets closer than 3% to spot, or if spot moves more than 1.5% since the auction priced. Anyone may then re-price, which values the option again at the new spot and volatility and restarts the auction from the top.
+   - Whatever nobody buys stays unsold: its XLM never leaves the vault, and it earns nothing that round.
+5. **At expiry, the round settles.** Anyone can trigger this.
    - XLM finishes **below the strike**: the calls expire worthless. The vault gets all of its XLM back and **keeps the premium**.
    - XLM finishes **above the strike**: the vault pays the holders `(S − K)/S` XLM per option. Its upside above the strike is capped, but it still keeps the premium.
-5. **Queued withdrawals and deposits are processed** at the closing share price, and the next round can open.
+6. **Queued withdrawals and deposits are processed** at the closing share price, and the next round can open.
 
 ## Worked example
 
@@ -57,7 +57,8 @@ The premium is the price of that convexity. Over time, implied volatility has te
 - **A sharp rally (covered calls) or a crash (puts)** can cost more than many weeks of premium.
 - **Smart contract risk.** The contracts are tested but have not been audited.
 - **Oracle risk.** Settlement uses Reflector's price for the expiry's 5-minute bucket. If no record exists 24 hours after expiry, the admin may set the price by hand. This is the one place where you trust the admin.
-- **Thin auctions.** If nobody buys, the unsold part of the round earns nothing and its collateral sits idle until the round ends. Prices are set by whoever bids before the floor, so a quiet market sells near the floor.
+- **Thin auctions.** If nobody buys, the unsold part of the round earns nothing and its collateral sits idle until the round ends. Prices are set by whoever bids before the floor, so a quiet market sells near the floor (0.6× the vault's value).
+- **Volatility measured on a short window.** The vault's value uses about 100 minutes of oracle prices. A calm stretch before a volatile day undervalues the option (clamped at 30%), a brief spike overvalues it (clamped at 200%). The auction range absorbs some of this; the bounds and multipliers are admin settings within hard caps.
 - **No keeper risk.** No one chooses the buyer or the price. Whoever starts a round can only pick a series inside the on-chain band, and the auction's start, floor and guards are fixed parameters with hard caps in the contract.
 
 ## Share accounting

@@ -46,4 +46,6 @@ pub enum Error {
     NothingToSell = 20,
     /// Re-pricing needs spot to have moved past the guard with the strike still out of the money.
     RepriceNotAllowed = 21,
+    /// The oracle's recent history is too thin to measure volatility.
+    VolUnavailable = 22,
 }

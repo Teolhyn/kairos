@@ -180,8 +180,15 @@ fn start_guards() {
 fn params_are_bounded() {
     let f = Fixture::new();
     let bad = |p: VaultParams| assert_eq!(f.vault.try_set_params(&p), err(Error::InvalidParams));
-    bad(VaultParams { floor_premium_bps: 0, ..params() });
-    bad(VaultParams { floor_premium_bps: 200, ..params() }); // above the start
+    bad(VaultParams { floor_mult_bps: 0, ..params() });
+    bad(VaultParams { floor_mult_bps: 14_000, ..params() }); // above the start
+    bad(VaultParams { start_mult_bps: 30_001, floor_mult_bps: 6_000, ..params() });
+    bad(VaultParams { vol_mult_bps: 4_999, ..params() });
+    bad(VaultParams { min_vol_bps: 0, ..params() });
+    bad(VaultParams { min_vol_bps: 40_000, ..params() }); // above the max
+    bad(VaultParams { max_vol_bps: 50_001, ..params() });
+    bad(VaultParams { vol_records: 21, ..params() });
+    bad(VaultParams { min_vol_samples: 20, ..params() }); // not below the records
     bad(VaultParams { max_otm_bps: 400, ..params() }); // below the minimum
     bad(VaultParams { auction_secs: 0, ..params() });
     bad(VaultParams { auction_secs: 2 * DAY, ..params() });

@@ -47,6 +47,9 @@ pub struct RoundOpened {
     pub size: i128,
     pub start_rate: i128,
     pub floor_rate: i128,
+    /// Option value per option (vault asset) and the volatility it used.
+    pub value: i128,
+    pub vol_bps: u32,
     pub spot: i128,
     pub opened_by: Address,
 }
@@ -76,6 +79,10 @@ pub struct Repriced {
     #[topic]
     pub index: u32,
     pub spot: i128,
+    pub start_rate: i128,
+    pub floor_rate: i128,
+    pub value: i128,
+    pub vol_bps: u32,
 }
 
 #[contractevent]

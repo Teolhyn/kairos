@@ -12,7 +12,11 @@
  * Needs the built wasm (`pnpm build:contracts`) and the `kairos-admin` key in
  * ./.stellar-keys (from `pnpm setup:testnet`; copy the folder into a worktree).
  *
- * Usage: pnpm deploy:auction-vaults [--from testnet] [--to testnet-auction]
+ * It then seeds the vaults from a fresh `kairos-vault-seed` account so
+ * there is plenty to buy: ~45,000 XLM (friendbot, topped up by four fresh
+ * donor accounts), 20 ETH and 200,000 USDC (minted by `kairos-issuer`).
+ *
+ * Usage: pnpm deploy:auction-vaults [--from testnet] [--to testnet-auction] [--no-seed]
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -40,19 +44,23 @@ function stellar(args: string[]): string {
 }
 
 /**
- * Round rules for testnet. Prices are per day to expiry (scaled by the
- * square root of the days left): a one-day round starts at 0.4% of
- * collateral per option and falls to 0.05% over an hour. For a call about 5%
- * out of the money that starts near 1.4× model fair value, so most of the hour
- * is spent close to fair rather than far above it.
+ * Round rules for testnet. The vault values its option on-chain
+ * (Black-Scholes on volatility it measures from the oracle's last 20 records,
+ * times 1.1, clamped to 30–200%) and auctions it from 1.3× that value down to
+ * 0.6× over an hour.
  */
 const params = {
   min_otm_bps: 300,
   max_otm_bps: 1_500,
   min_expiry_secs: 3_600,
   max_expiry_secs: 8 * 86_400,
-  start_premium_bps: 40,
-  floor_premium_bps: 5,
+  start_mult_bps: 13_000,
+  floor_mult_bps: 6_000,
+  vol_mult_bps: 11_000,
+  min_vol_bps: 3_000,
+  max_vol_bps: 20_000,
+  vol_records: 20,
+  min_vol_samples: 10,
   auction_secs: 3_600,
   max_spot_move_bps: 150,
   min_fill_bps: 100,
@@ -81,6 +89,40 @@ const vaults = specs.map((s) => {
 const out = { ...base, relayUrl: "http://localhost:8791", faucetUrl: base.relayUrl, vaults };
 writeFileSync(resolve(ROOT, `deployments/${TO}.json`), JSON.stringify(out, null, 2) + "\n");
 console.log(`wrote deployments/${TO}.json`);
+
+// ---- seed ---------------------------------------------------------------------
+
+/** Deposits per vault, in whole units of its asset. */
+const SEED: Record<string, bigint> = { XLM: 45_000n, ETH: 20n, USDC: 200_000n };
+
+if (!process.argv.includes("--no-seed")) {
+  console.log("seeding the vaults");
+  const fresh = (name: string) => {
+    stellar(["keys", "generate", name, "--network", NETWORK, "--fund", "--overwrite"]);
+    return stellar(["keys", "public-key", name]);
+  };
+  const tx = (args: string[], source: string) => stellar(["tx", "new", ...args, "--source-account", source, "--network", NETWORK]);
+  const seeder = fresh("kairos-vault-seed");
+  // Friendbot gives 10,000 XLM per account: four donors top the seeder up.
+  for (let i = 0; i < 4; i++) {
+    const donor = `kairos-vault-donor-${i}`;
+    fresh(donor);
+    tx(["payment", "--destination", seeder, "--amount", (9_990n * ONE).toString()], donor);
+  }
+  for (const code of ["ETH", "USDC"]) {
+    const line = `${code}:${base.assets[code].issuer}`;
+    tx(["change-trust", "--line", line], "kairos-vault-seed");
+    tx(["payment", "--destination", seeder, "--asset", line, "--amount", (SEED[code] * ONE).toString()], "kairos-issuer");
+  }
+  for (const v of vaults) {
+    const amount = SEED[v.asset] * ONE;
+    stellar([
+      "contract", "invoke", "--id", v.id, "--source-account", "kairos-vault-seed", "--network", NETWORK, "--send", "yes",
+      "--", "deposit", "--user", seeder, "--amount", amount.toString(),
+    ]);
+    console.log(`  ${v.name}: deposited ${SEED[v.asset]} ${v.asset}`);
+  }
+}
 console.log(`
 Next:
   NETWORK=${TO} PORT=8791 DISABLE=keeper,maker pnpm --filter @kairos/relay dev

@@ -85,8 +85,13 @@ impl Venue {
                         max_otm_bps: 3_000,
                         min_expiry_secs: DAY,
                         max_expiry_secs: 8 * DAY,
-                        start_premium_bps: 100,
-                        floor_premium_bps: 10,
+                        start_mult_bps: 13_000,
+                        floor_mult_bps: 6_000,
+                        vol_mult_bps: 11_000,
+                        min_vol_bps: 3_000,
+                        max_vol_bps: 20_000,
+                        vol_records: 20,
+                        min_vol_samples: 10,
                         auction_secs: 3_600,
                         max_spot_move_bps: 200,
                         min_fill_bps: 100,
@@ -105,9 +110,17 @@ impl Venue {
         Symbol::new(&self.env, s)
     }
 
+    /// Records `price` now, behind 20 five-minute records swinging 0.25%
+    /// (about 81% realized volatility), so vaults can measure volatility.
     pub fn set_price(&self, s: &str, price: i128) {
         let ts = self.env.ledger().timestamp();
-        self.oracle.set_price(&Asset::Other(self.sym(s)), &(price * 10_000_000), &ts);
+        let (asset, raw) = (Asset::Other(self.sym(s)), price * 10_000_000);
+        let now = ts - ts % 300;
+        for i in (1..=20u64).rev().filter(|i| now >= i * 300) {
+            let p = if i % 2 == 1 { raw * 10_025 / 10_000 } else { raw };
+            self.oracle.set_price(&asset, &p, &(now - i * 300));
+        }
+        self.oracle.set_price(&asset, &raw, &ts);
     }
 
     pub fn warp(&self, ts: u64) {

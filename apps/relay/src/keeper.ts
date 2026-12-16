@@ -1,7 +1,7 @@
 /**
  * Keeper: lists strike ladders, fixes settlement prices after expiry and
  * clears expired books. Vaults need no keeper: they auction their own rounds
- * (see vault-bot.ts for the bot that starts, backstops and settles them).
+ * (see vault-bot.ts for the bot that starts, re-prices and settles them).
  */
 import { OracleClient, invokeWithAuth } from "@kairos/sdk";
 import { deployment, keeper, keeperLock, keys, log, reader, server } from "./env.js";

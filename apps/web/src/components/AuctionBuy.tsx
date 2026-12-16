@@ -8,7 +8,7 @@ import { Field, Hint, KV } from "@/components/kit";
 import { PayoffChart } from "@/components/PayoffChart";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { fairMultiple, fmtMultiple, priceAt, richNote, usdOf } from "@/lib/auction";
+import { fmtMultiple, fmtVol, priceAt, usdOf, valueMultiple } from "@/lib/auction";
 import { nf, px } from "@/lib/format";
 import { pnlAtExpiry, useNow } from "@/lib/hooks";
 import type { AuctionView, SeriesView } from "@/lib/relay";
@@ -81,8 +81,8 @@ export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: S
   const qty = n7(b.amount);
   const priceUsd = usdOf(a, n7(b.price), spot);
   const maxQty = fromUnits(b.remaining, 4).replace(/,/g, "");
-  const multiple = fairMultiple(priceUsd, series?.fair);
-  const rich = richNote(multiple);
+  const multiple = valueMultiple(a, b.price);
+  const value = n7(BigInt(a.value));
 
   return (
     <div className="space-y-3">
@@ -103,13 +103,11 @@ export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: S
             {a.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(priceUsd)} USDC</span>}
           </span>
         </KV>
-        {series?.fair ? (
-          <KV label="Model fair value">
-            <span className="num">
-              {px(series.fair)} USDC <span className={rich ? "text-down" : "text-muted-foreground"}>· {fmtMultiple(multiple)}</span>
-            </span>
-          </KV>
-        ) : null}
+        <KV label="Option value">
+          <span className="num">
+            {value.toFixed(6)} {a.asset} <span className="text-muted-foreground">· price {fmtMultiple(multiple)} · {fmtVol(a)}</span>
+          </span>
+        </KV>
         <KV label="Cost">{b.cost ? `${fromUnits(b.cost, 4)} ${a.asset}` : "—"}</KV>
         <KV label="Taker fee (0.30%)">{b.cost ? fromUnits(b.fee, 4) : "—"}</KV>
         <KV label="You pay" strong>
@@ -138,7 +136,6 @@ export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: S
       >
         {!wallet ? "Connect a wallet" : b.amount > 0n ? `Buy ${nf(qty, qty < 10 ? 4 : 2)} ${kind} for ${fromUnits(b.total, 4)} ${a.asset}` : `Buy ${kind}`}
       </Button>
-      {rich && <Hint className="text-down">{rich}</Hint>}
       {b.problem && b.amount > 0n ? <Hint className="text-down">{b.problem}</Hint> : (
         <Hint>
           Written against the vault's {a.asset} and minted to you. You pay exactly this price, fixed when you sign (the auction's price

@@ -47,6 +47,12 @@ export interface AuctionView {
   price: string;
   startRate: string;
   floorRate: string;
+  /** The vault's on-chain value per option (raw, vault asset) and the volatility (bps) behind it. */
+  value: string;
+  volBps: number;
+  startMultBps: number;
+  floorMultBps: number;
+  volRecords: number;
   auctionStart: number;
   auctionSecs: number;
   startedAt: number;
@@ -78,8 +84,13 @@ export interface VaultParamsView {
   max_otm_bps: number;
   min_expiry_secs: string;
   max_expiry_secs: string;
-  start_premium_bps: number;
-  floor_premium_bps: number;
+  start_mult_bps: number;
+  floor_mult_bps: number;
+  vol_mult_bps: number;
+  min_vol_bps: number;
+  max_vol_bps: number;
+  vol_records: number;
+  min_vol_samples: number;
   auction_secs: string;
   max_spot_move_bps: number;
   min_fill_bps: number;
@@ -98,6 +109,8 @@ export interface RoundView {
   premium: string;
   start_rate: string;
   floor_rate: string;
+  value: string;
+  vol_bps: number;
   auction_start: string;
   spot_ref: string;
   started_at: string;

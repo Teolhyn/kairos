@@ -15,6 +15,14 @@ use crate::{
 pub const MAX_AUCTION_SECS: u64 = DAY_SECS;
 /// Widest spot-move guard the admin may configure (bps).
 pub const MAX_SPOT_MOVE_BPS: u32 = 2_000;
+/// Highest auction start the admin may configure: 3x the option's value.
+pub const MAX_START_MULT_BPS: u32 = 30_000;
+/// Range of the realized-volatility multiplier (bps).
+pub const VOL_MULT_BPS: (u32, u32) = (5_000, 30_000);
+/// Highest volatility the admin may allow (500% annualized, in bps).
+pub const MAX_VOL_BPS: u32 = 50_000;
+/// Most oracle records read at once (Reflector's limit).
+pub const MAX_VOL_RECORDS: u32 = 20;
 
 /// Whether `strike` is at least `otm_bps` out of the money at `spot`.
 pub fn is_otm(kind: OptionKind, strike: i128, spot: i128, otm_bps: u32) -> bool {
@@ -62,9 +70,18 @@ pub fn check_params(env: &Env, kind: OptionKind, p: &VaultParams) {
         && p.min_otm_bps < p.max_otm_bps
         && (p.max_otm_bps as i128) < BPS
         && p.min_expiry_secs <= p.max_expiry_secs
-        && p.floor_premium_bps > 0
-        && p.floor_premium_bps <= p.start_premium_bps
-        && (p.start_premium_bps as i128) <= BPS
+        && p.floor_mult_bps > 0
+        && p.floor_mult_bps <= p.start_mult_bps
+        && p.start_mult_bps <= MAX_START_MULT_BPS
+        && p.vol_mult_bps >= VOL_MULT_BPS.0
+        && p.vol_mult_bps <= VOL_MULT_BPS.1
+        && p.min_vol_bps > 0
+        && p.min_vol_bps <= p.max_vol_bps
+        && p.max_vol_bps <= MAX_VOL_BPS
+        && p.vol_records >= 2
+        && p.vol_records <= MAX_VOL_RECORDS
+        && p.min_vol_samples >= 1
+        && p.min_vol_samples < p.vol_records
         && p.auction_secs > 0
         && p.auction_secs <= MAX_AUCTION_SECS
         && p.max_spot_move_bps > 0

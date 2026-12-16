@@ -6,16 +6,17 @@
  *
  * Vaults sell their rounds in an on-chain Dutch auction, and every step is
  * open to anyone: starting a round, buying, re-pricing after a spot move and
- * settling. This bot does each of them the moment it becomes possible, so
- * rounds run on time, and it backstops auctions nobody else wants by buying
- * what is left at the floor once a grace period has passed. It holds no
- * special role: if it stops, anyone (or the Vaults page) can do the same.
+ * settling. This bot starts, re-prices and settles rounds the moment each
+ * becomes possible, so rounds run on time. It never buys: the vault prices
+ * its own options on-chain, and what nobody buys simply stays unsold. It
+ * holds no special role: if it stops, anyone (or the Vaults page) can do
+ * the same.
  *
  * It uses its own key (created and funded on testnet), no relay keys.
  * See docs/VAULT-BOT.md.
  */
 import { KairosClient, OptionKind, VaultGuard, keypairSigner, toNumber, type Series } from "@kairos/sdk";
-import { balance, loadConfig, loadDeployment, loadKey, setupAccount, sleep } from "./account-setup.js";
+import { loadConfig, loadDeployment, loadKey, setupAccount, sleep } from "./account-setup.js";
 import { pickSeries } from "./schedule.js";
 
 export interface VaultBotConfig {
@@ -29,11 +30,6 @@ export interface VaultBotConfig {
   vaults: string[];
   /** Seconds between passes. */
   intervalSec: number;
-  /** Buy what is left at the floor once the auction has sat there this long. */
-  backstop: boolean;
-  floorGraceSec: number;
-  /** Most the backstop spends per round, by asset (whole units, before the taker fee). */
-  maxSpend: Record<string, number>;
   /** Testnet only: create, fund, trustline and faucet the account when needed. */
   autoSetup: boolean;
 }
@@ -44,9 +40,6 @@ const DEFAULTS: VaultBotConfig = {
   keyFile: ".kairos-vault-bot-key",
   vaults: [],
   intervalSec: 30,
-  backstop: true,
-  floorGraceSec: 600,
-  maxSpend: { XLM: 2_000, ETH: 0.5, USDC: 500 },
   autoSetup: true,
 };
 
@@ -76,8 +69,6 @@ async function main() {
     }
     return series;
   };
-  /** Spent by the backstop per `vault:round`, in whole units. */
-  const spent = new Map<string, number>();
   /** Last "nothing to start" message per vault, to log it once. */
   const idleNote = new Map<string, string>();
 
@@ -104,9 +95,19 @@ async function main() {
         idleNote.set(v.id, note);
         return;
       }
+      const r = await client.vaultStart(v.id, s.id).catch((e: Error) => {
+        if (!/#22\b/.test(e.message)) throw e;
+        const note = "the oracle's recent history is too thin to measure volatility";
+        if (idleNote.get(v.id) !== note) log(`${v.name}: ${note}; retrying`);
+        idleNote.set(v.id, note);
+        return null;
+      });
+      if (!r) return;
       idleNote.delete(v.id);
-      const r = await client.vaultStart(v.id, s.id);
-      log(`${v.name}: started round ${r.index} on series ${s.id} (strike ${toNumber(s.strike)}), ${toNumber(BigInt(r.size))} options`);
+      log(
+        `${v.name}: started round ${r.index} on series ${s.id} (strike ${toNumber(s.strike)}), ${toNumber(BigInt(r.size))} options, ` +
+          `value ${toNumber(BigInt(r.value))} ${v.asset} at ${(r.vol_bps / 100).toFixed(1)}% vol`,
+      );
       return;
     }
 
@@ -123,44 +124,6 @@ async function main() {
       log(`${v.name}: spot moved past the guard; re-priced round ${round.index}`);
       return;
     }
-    const floorSince = Number(round.auction_start) + Number(info.params.auction_secs);
-    if (!cfg.backstop || a.guard !== VaultGuard.Open || now < floorSince + cfg.floorGraceSec) return;
-
-    // Backstop: buy what is left at the floor, within this round's budget and the account's balance.
-    const key = `${v.id}:${round.index}`;
-    const budget = (cfg.maxSpend[v.asset] ?? 0) - (spent.get(key) ?? 0);
-    const fees = await client.fees();
-    const price = toNumber(BigInt(a.price));
-    const held = await balance(client, d.assets[v.asset].contract, me);
-    const perOption = price * (1 + Number(fees.taker_bps) / 10_000);
-    const affordable = Math.min(budget / price, held / perOption);
-    const remaining = toNumber(BigInt(a.remaining));
-    const minFill = toNumber(BigInt(a.min_fill));
-    const amount = Math.min(remaining, Math.floor(affordable * 1e7) / 1e7);
-    if (amount < remaining && amount < minFill) {
-      if (!spent.has(key)) log(`${v.name}: floor reached but the backstop cannot cover a minimum fill (${minFill}); leaving it`);
-      spent.set(key, spent.get(key) ?? 0);
-      return;
-    }
-    const units = BigInt(Math.round(amount * 1e7));
-    const cost = toNumber(BigInt(await client.vaultBuy(v.id, units, BigInt(a.price))));
-    spent.set(key, (spent.get(key) ?? 0) + cost);
-    log(`${v.name}: backstop bought ${amount} at the floor (${price} ${v.asset}) for ${cost} ${v.asset}`);
-  }
-
-  /** Redeems longs the bot bought once their series has settled. */
-  async function redeem() {
-    const now = Date.now() / 1000;
-    for (const p of await client.positions(me)) {
-      if (BigInt(p.long) <= 0n) continue;
-      const s = (await listed()).find((x) => x.id === p.series_id);
-      if (!s || s.expiry > now) continue;
-      if (!(await client.settlement(s.id).catch(() => null))) continue;
-      await client.redeem(s.id).then(
-        (paid) => log(`redeemed series ${s.id}: ${toNumber(BigInt(paid as bigint))}`),
-        (e) => log(`redeem ${s.id} failed: ${(e as Error).message}`),
-      );
-    }
   }
 
   let stopping = false;
@@ -170,7 +133,6 @@ async function main() {
     for (const v of vaults) {
       await runVault(v).catch((e) => log(`${v.name}: ${(e as Error).message}`));
     }
-    await redeem().catch((e) => log(`redeem pass failed: ${(e as Error).message}`));
     await sleep(cfg.intervalSec * 1_000);
   }
   process.exit(0);

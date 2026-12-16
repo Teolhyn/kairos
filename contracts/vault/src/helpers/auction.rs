@@ -1,10 +1,11 @@
 //! The round's Dutch auction: pricing, guard state, and writing the options
 //! sold straight to the buyer.
 use kairos_shared::{
-    interfaces::OptionsCoreClient,
+    interfaces::{OptionsCoreClient, PriceOracleClient},
     math::{self, Rounding},
+    pricing::{self, WAD},
     types::OptionKind,
-    SCALE,
+    BPS, SCALE,
 };
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
@@ -30,12 +31,59 @@ pub fn collateral_per_option(kind: OptionKind, strike: i128) -> i128 {
     }
 }
 
-/// Start and floor rates for an auction beginning `tte` seconds before expiry.
-pub fn rates(env: &Env, p: &VaultParams, tte: u64) -> (i128, i128) {
-    let start = math::auction_rate(p.start_premium_bps, tte).unwrap_or_else(|| overflow(env));
-    let floor = math::auction_rate(p.floor_premium_bps, tte).unwrap_or_else(|| overflow(env));
-    // A floor that rounds to zero would give the options away.
-    (start.max(1), floor.max(1))
+/// A price path: start and floor rates, and the value they came from.
+pub struct Pricing {
+    pub start_rate: i128,
+    pub floor_rate: i128,
+    /// Option value per option, in the vault asset.
+    pub value: i128,
+    /// Annualized volatility (bps) used, before the smile.
+    pub vol_bps: u32,
+}
+
+/// Annualized volatility (bps) for pricing: realized volatility of the
+/// oracle's recent records, scaled by `vol_mult_bps` and clamped.
+fn volatility(env: &Env, cfg: &VaultConfig, p: &VaultParams, core: &OptionsCoreClient) -> u32 {
+    let unavailable = || -> ! { panic_with_error!(env, Error::VolUnavailable) };
+    let src = core.underlyings().iter().find(|u| u.symbol == cfg.underlying).unwrap_or_else(|| unavailable());
+    let oracle = PriceOracleClient::new(env, &src.oracle);
+    let records = match oracle.try_prices(&src.oracle_asset, &p.vol_records) {
+        Ok(Ok(Some(r))) => r,
+        _ => unavailable(),
+    };
+    let (realized, samples) =
+        pricing::realized_vol_bps(records.iter().map(|d| (d.timestamp, d.price))).unwrap_or_else(|| unavailable());
+    if samples < p.min_vol_samples {
+        unavailable();
+    }
+    let scaled = (realized as u64 * p.vol_mult_bps as u64 / BPS as u64).min(u32::MAX as u64) as u32;
+    scaled.clamp(p.min_vol_bps, p.max_vol_bps)
+}
+
+/// Prices an auction on `strike`/`expiry` at `spot`: values the option with
+/// Black-Scholes on measured volatility (and the smile), then runs from
+/// `start_mult` to `floor_mult` of that value.
+pub fn pricing(
+    env: &Env,
+    cfg: &VaultConfig,
+    p: &VaultParams,
+    core: &OptionsCoreClient,
+    strike: i128,
+    expiry: u64,
+    spot: i128,
+) -> Pricing {
+    let vol_bps = volatility(env, cfg, p, core);
+    let tte = expiry.saturating_sub(env.ledger().timestamp());
+    let smiled = pricing::smile_vol_bps(vol_bps, spot, strike).unwrap_or_else(|| overflow(env));
+    let call = cfg.kind == OptionKind::Call;
+    let rate_wad = pricing::option_rate(call, spot, strike, tte, smiled).unwrap_or_else(|| overflow(env));
+    let scaled = |mult: u32| {
+        // A rate that rounds to zero would give the options away.
+        math::mul_div(rate_wad, mult as i128, BPS * (WAD / SCALE), Rounding::Down).unwrap_or_else(|| overflow(env)).max(1)
+    };
+    let value = math::mul_div(collateral_per_option(cfg.kind, strike), rate_wad, WAD, Rounding::Down)
+        .unwrap_or_else(|| overflow(env));
+    Pricing { start_rate: scaled(p.start_mult_bps), floor_rate: scaled(p.floor_mult_bps), value, vol_bps }
 }
 
 /// Price per option (vault asset) at `now`, rounded up in the vault's favour.

@@ -1,10 +1,8 @@
 /** The same vectors as contracts/shared/src/math.rs: the UI must agree with the chain. */
 import { describe, expect, it } from "vitest";
 import {
-  DAY_SECS,
   OptionKind,
   auctionPrice,
-  auctionRate,
   auctionRateAt,
   collateralRequired,
   fee,
@@ -105,8 +103,6 @@ describe("vault auctions", () => {
     expect(isqrt(ONE * ONE * 7n)).toBe(26_457_513n);
   });
   it("rates match the contract", () => {
-    expect(auctionRate(50, DAY_SECS)).toBe(50_000n);
-    expect(auctionRate(50, 7n * DAY_SECS)).toBe(132_287n);
     expect(auctionRateAt(1_000n, 100n, 100n, 0n)).toBe(1_000n);
     expect(auctionRateAt(1_000n, 100n, 100n, 50n)).toBe(550n);
     expect(auctionRateAt(1_000n, 100n, 100n, 1_000n)).toBe(100n);

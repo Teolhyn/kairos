@@ -17,7 +17,7 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 | Admin | Set fees within the caps, add or reconfigure underlyings (new series only), upgrade contracts, set a settlement price **24h after expiry, only while the series' oracle has no price for it** | Change a fixed settlement price, redirect a listed series to another oracle, exceed the fee caps. **An upgrade can replace any contract's code, so until upgrades sit behind a multisig and timelock the admin can, in effect, move user funds.** |
 | Guardian | Pause new activity | Unpause, or block exits |
 | Keeper | List series | Anything in a vault: rounds are started, bought, re-priced and settled by anyone |
-| Whoever starts a vault round | Choose the series, within the guards | Pick a strike outside the band, set the price, or sell below the floor |
+| Whoever starts a vault round | Choose the series, within the guards | Pick a strike outside the band, set the price or the volatility, or sell below the floor |
 | Reflector oracle | Determine the settlement price | n/a |
 | Relay / market maker | Choose what to quote, or stop quoting | Fill anything you did not sign |
 
@@ -26,6 +26,7 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 - Option sellers, including vaults, can lose much more than one round's premium in a large move.
 - Option buyers lose the whole premium if the option expires out of the money.
 - Order book and RFQ liquidity on testnet comes from one demo market maker.
-- A vault round nobody buys earns nothing: unsold collateral sits idle until the round ends. On testnet a vault bot buys what is left at the floor.
-- Vault auction parameters (start, floor, duration, guards) are set by the admin, within hard caps in the contract.
+- A vault round nobody buys earns nothing: unsold collateral sits idle until the round ends. Nobody backstops it.
+- A vault values its option from about 100 minutes of oracle prices. That realized volatility is noisy and can miss what the market expects; it is scaled and clamped, and the auction runs from above the value to below it, but a vault can still sell cheap after a calm stretch.
+- Vault auction parameters (value multiples, volatility scaling and bounds, duration, guards) are set by the admin, within hard caps in the contract.
 - Upgrades are admin-controlled. On mainnet this should be a multisig behind a timelock.

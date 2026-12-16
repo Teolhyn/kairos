@@ -115,11 +115,6 @@ export function isqrt(n: bigint): bigint {
   return x;
 }
 
-/** A per-day auction rate in bps scaled to `tte` seconds to expiry: a 7-decimal fraction of collateral. */
-export function auctionRate(bps: number, tte: bigint): bigint {
-  return mulDiv(BigInt(bps), isqrt((tte * SCALE * SCALE) / DAY_SECS), BPS, "down");
-}
-
 /** The rate `elapsed` seconds into an auction: linear from `start` to `floor` over `duration`, then flat. */
 export function auctionRateAt(start: bigint, floor: bigint, duration: bigint, elapsed: bigint): bigint {
   if (floor > start || duration <= 0n) throw new RangeError("invalid auction");

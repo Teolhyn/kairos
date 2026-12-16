@@ -1,11 +1,15 @@
 //! The round's Dutch auction: pricing, partial fills, fees and fill-time guards.
-use kairos_shared::math::{self, auction_rate, Rounding};
+use kairos_shared::{
+    math::{self, Rounding},
+    pricing::{self, WAD},
+    BPS, SCALE,
+};
 use soroban_sdk::{
     testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
     Address, IntoVal,
 };
 
-use super::setup::{Fixture, AUCTION, DAY, EXPIRY, ONE, STRIKE, T0};
+use super::setup::{params, Fixture, AUCTION, DAY, EXPIRY, HIST_VOL_BPS, ONE, STRIKE, T0};
 use crate::{Error, Guard};
 
 fn err<T>(e: Error) -> Result<T, Result<soroban_sdk::Error, soroban_sdk::InvokeError>> {
@@ -21,13 +25,30 @@ fn live() -> Fixture {
     f
 }
 
+/// Start rate, floor rate and value (per option, vault asset) of a call
+/// valued at `vol_bps` before the smile: the contract's formula.
+fn expected(spot: i128, strike: i128, tte: u64, vol_bps: u32) -> (i128, i128, i128) {
+    let p = params();
+    let smiled = pricing::smile_vol_bps(vol_bps, spot, strike).unwrap();
+    let rate = pricing::option_rate(true, spot, strike, tte, smiled).unwrap();
+    let at = |m: u32| math::mul_div(rate, m as i128, BPS * (WAD / SCALE), Rounding::Down).unwrap();
+    (at(p.start_mult_bps), at(p.floor_mult_bps), math::mul_div(SCALE, rate, WAD, Rounding::Down).unwrap())
+}
+
 #[test]
 fn start_round_offers_everything_and_locks_nothing() {
     let f = live();
     let r = f.vault.round().unwrap();
     let tte = EXPIRY - T0;
     assert_eq!((r.size, r.sold, r.collateral, r.premium), (10_000 * ONE, 0, 0, 0));
-    assert_eq!((r.start_rate, r.floor_rate), (auction_rate(100, tte).unwrap(), auction_rate(10, tte).unwrap()));
+    // Volatility measured from the oracle's history, then Black-Scholes.
+    assert!(r.vol_bps.abs_diff(HIST_VOL_BPS) <= 2, "{}", r.vol_bps);
+    assert_eq!((r.start_rate, r.floor_rate, r.value), expected(ONE / 4, STRIKE, tte, r.vol_bps));
+    // The auction runs from 1.3x to 0.6x the value.
+    assert!((r.start_rate - r.value * 13 / 10).abs() <= 1 && (r.floor_rate - r.value * 6 / 10).abs() <= 1);
+    // Sanity against the float model: a 20% OTM weekly call at ~81% vol
+    // (~95% after the smile) is worth about 0.5% of the underlying.
+    assert!(r.value > 3 * ONE / 1_000 && r.value < 8 * ONE / 1_000, "{}", r.value);
     assert_eq!((r.spot_ref, r.auction_start, r.assets_at_start), (ONE / 4, T0, 10_000 * ONE));
     // Nothing moved yet: all XLM is still in the vault.
     assert_eq!(f.xlm.balance(&f.vault.address), 10_000 * ONE);
@@ -149,10 +170,13 @@ fn spot_move_pauses_sales_until_repriced() {
     assert_eq!(a.guard, Guard::SpotMoved);
     assert_eq!(f.vault.try_buy(&buyer, &(100 * ONE), &a.price), err(Error::SpotMoved));
 
+    let before = f.vault.round().unwrap();
     let r = f.vault.reprice();
     let tte = EXPIRY - moved_at;
     assert_eq!((r.spot_ref, r.auction_start), (26 * ONE / 100, moved_at));
-    assert_eq!(r.start_rate, auction_rate(100, tte).unwrap());
+    // Re-valued at the new spot: the call is nearer the money, so worth more.
+    assert_eq!((r.start_rate, r.floor_rate, r.value), expected(26 * ONE / 100, STRIKE, tte, r.vol_bps));
+    assert!(r.value > before.value);
     let a = f.vault.auction().unwrap();
     assert_eq!((a.price, a.guard), (r.start_rate, Guard::Open));
     f.vault.buy(&buyer, &(100 * ONE), &a.price);
@@ -212,4 +236,40 @@ fn buy_with_real_auth() {
     assert_eq!(f.core.long_balance(&r.series_id, &buyer), amount);
     assert_eq!(r.collateral, amount);
     assert_eq!(STRIKE, r.strike);
+}
+
+#[test]
+fn nearer_strikes_and_higher_volatility_start_higher() {
+    let f = Fixture::new();
+    let a = f.depositor(10_000 * ONE);
+    f.vault.deposit(&a, &(10_000 * ONE));
+    // A 27c call (8% OTM) against the standard 30c one (20% OTM).
+    let near = f.series(kairos_shared::types::OptionKind::Call, 27 * ONE / 100, EXPIRY);
+    let r = f.vault.start_round(&Address::generate(&f.env), &near);
+    let (far_start, _, _) = expected(ONE / 4, STRIKE, EXPIRY - T0, r.vol_bps);
+    assert!(r.start_rate > 2 * far_start);
+
+    // Wilder history (2.5% swings): measured volatility hits the 300% cap.
+    let g = Fixture::new();
+    let a = g.depositor(10_000 * ONE);
+    g.vault.deposit(&a, &(10_000 * ONE));
+    let asset = kairos_shared::types::Asset::Other(soroban_sdk::Symbol::new(&g.env, "XLM"));
+    for i in 1..=20u64 {
+        let p = if i % 2 == 1 { ONE / 4 * 10_000_000 * 41 / 40 } else { ONE / 4 * 10_000_000 };
+        g.oracle.set_price(&asset, &p, &(T0 - T0 % 300 - i * 300));
+    }
+    let r = g.start();
+    assert_eq!(r.vol_bps, params().max_vol_bps);
+}
+
+#[test]
+fn a_thin_oracle_history_cannot_price_a_round() {
+    let f = Fixture::new();
+    let a = f.depositor(10_000 * ONE);
+    f.vault.deposit(&a, &(10_000 * ONE));
+    // Only 5 earlier records: 5 returns, under the 10 required.
+    f.env.ledger().set_timestamp(T0 + 30 * 300);
+    f.set_price_with_history(ONE / 4, 5);
+    let call = f.series(kairos_shared::types::OptionKind::Call, STRIKE, EXPIRY);
+    assert_eq!(f.vault.try_start_round(&Address::generate(&f.env), &call), err(Error::VolUnavailable));
 }

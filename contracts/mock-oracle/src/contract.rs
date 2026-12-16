@@ -63,4 +63,23 @@ impl MockOracle {
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
         storage::record(&env, &asset, bucket(&env, timestamp))
     }
+
+    /// Records of the last `records` buckets up to the latest price, most
+    /// recent first, skipping buckets without one (like Reflector).
+    pub fn prices(env: Env, asset: Asset, records: u32) -> Option<Vec<PriceData>> {
+        let last = storage::last(&env, &asset)?;
+        let res = storage::resolution(&env) as u64;
+        let mut out = Vec::new(&env);
+        for i in 0..records as u64 {
+            let Some(ts) = last.timestamp.checked_sub(i * res) else { break };
+            if let Some(d) = storage::record(&env, &asset, ts) {
+                out.push_back(d);
+            }
+        }
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
+    }
 }

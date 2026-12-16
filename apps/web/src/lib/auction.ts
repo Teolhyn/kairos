@@ -22,20 +22,21 @@ export function pathEnds(a: AuctionView): { start: bigint; floor: bigint } {
 /** USD value of `units` of the vault asset. */
 export const usdOf = (a: { asset: string }, units: number, spot: number) => (a.asset === "USDC" ? units : units * spot);
 
-/** Above this multiple of model fair value, the UI warns that waiting is likely cheaper. */
-export const RICH = 1.5;
+/** The Trade ticket suggests a vault auction only at or below this multiple of the option's value. */
+export const GOOD_MULTIPLE = 1.1;
 
-/** Price as a multiple of model fair value (both USD per option); undefined without a fair value. */
-export const fairMultiple = (usd: number, fair: number | undefined) => (fair && fair > 0 ? usd / fair : undefined);
+/** A price (raw, vault asset) as a multiple of the vault's on-chain option value; undefined without one. */
+export const valueMultiple = (a: AuctionView, price: bigint) => (Number(a.value) > 0 ? Number(price) / Number(a.value) : undefined);
 
-/** "1.4× fair", or nothing without a fair value. */
-export const fmtMultiple = (m: number | undefined) => (m === undefined ? "" : `${m.toFixed(m < 10 ? 1 : 0)}× fair`);
+/** "1.1× value", or nothing without a value. */
+export const fmtMultiple = (m: number | undefined) => (m === undefined ? "" : `${m.toFixed(m < 10 ? 2 : 0)}× value`);
 
-/** Warning when the auction is well above fair value. */
-export const richNote = (m: number | undefined) =>
-  m !== undefined && m > RICH
-    ? `The auction is at ${m.toFixed(1)}× the model fair value. Its price keeps falling, so waiting is likely cheaper.`
-    : undefined;
+/** "σ 84%": the annualized volatility the vault measured from the oracle. */
+export const fmtVol = (a: AuctionView) => `σ ${(a.volBps / 100).toFixed(0)}%`;
+
+/** "1.30× → 0.60× value over 1 h". */
+export const fmtPath = (a: AuctionView) =>
+  `${(a.startMultBps / 10_000).toFixed(2)}× → ${(a.floorMultBps / 10_000).toFixed(2)}× value over ${fmtDuration(a.auctionSecs)}`;
 
 /** Seconds until the price reaches the floor (0 once there). */
 export const floorIn = (a: AuctionView, now: number) => Math.max(0, a.auctionStart + a.auctionSecs - now);

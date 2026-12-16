@@ -135,6 +135,19 @@ pub enum Asset {
     Other(Symbol),
 }
 
+/// How the core collateralizes and prices an underlying (mirrors the core's
+/// `UnderlyingConfig`, so other contracts can read it).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnderlyingInfo {
+    pub symbol: Symbol,
+    pub token: Address,
+    pub oracle: Address,
+    pub oracle_asset: Asset,
+    pub max_price_age: u64,
+    pub enabled: bool,
+}
+
 /// SEP-40 price record.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]

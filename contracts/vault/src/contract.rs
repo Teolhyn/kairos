@@ -201,7 +201,7 @@ impl OptionVault {
             panic_with_error!(&env, Error::NothingToDeploy);
         }
         let now = env.ledger().timestamp();
-        let (start_rate, floor_rate) = auction::rates(&env, &params, series.expiry - now);
+        let px = auction::pricing(&env, &cfg, &params, &core, series.strike, series.expiry, spot);
         let round = Round {
             index: state.rounds_completed + 1,
             series_id,
@@ -212,8 +212,10 @@ impl OptionVault {
             collateral: 0,
             proceeds: 0,
             premium: 0,
-            start_rate,
-            floor_rate,
+            start_rate: px.start_rate,
+            floor_rate: px.floor_rate,
+            value: px.value,
+            vol_bps: px.vol_bps,
             auction_start: now,
             spot_ref: spot,
             started_at: now,
@@ -221,8 +223,18 @@ impl OptionVault {
         };
         storage::set_round(&env, Some(&round));
         storage::bump_instance(&env);
-        events::RoundOpened { index: round.index, series_id, size, start_rate, floor_rate, spot, opened_by: caller }
-            .publish(&env);
+        events::RoundOpened {
+            index: round.index,
+            series_id,
+            size,
+            start_rate: px.start_rate,
+            floor_rate: px.floor_rate,
+            value: px.value,
+            vol_bps: px.vol_bps,
+            spot,
+            opened_by: caller,
+        }
+        .publish(&env);
         round
     }
 
@@ -304,26 +316,37 @@ impl OptionVault {
         cost
     }
 
-    /// Restarts the auction from the top at today's spot after spot has
-    /// moved past the guard. Anyone may call it, but only then, and only
-    /// while the strike is still far enough out of the money.
+    /// Re-values the option at today's spot, volatility and time, and
+    /// restarts the auction from the top, after spot has moved past the
+    /// guard. Anyone may call it, but only then, and only while the strike
+    /// is still far enough out of the money.
     pub fn reprice(env: Env) -> Round {
         let mut round = storage::round(&env).unwrap_or_else(|| panic_with_error!(&env, Error::NoRound));
         let cfg = storage::config(&env);
         let params = storage::params(&env);
-        let spot = core(&env).spot(&cfg.underlying);
+        let core = core(&env);
+        let spot = core.spot(&cfg.underlying);
         if auction::guard(&env, &cfg, &params, &round, Some(spot)) != Guard::SpotMoved {
             panic_with_error!(&env, Error::RepriceNotAllowed);
         }
-        let now = env.ledger().timestamp();
-        let (start_rate, floor_rate) = auction::rates(&env, &params, round.expiry - now);
-        round.start_rate = start_rate;
-        round.floor_rate = floor_rate;
-        round.auction_start = now;
+        let px = auction::pricing(&env, &cfg, &params, &core, round.strike, round.expiry, spot);
+        round.start_rate = px.start_rate;
+        round.floor_rate = px.floor_rate;
+        round.value = px.value;
+        round.vol_bps = px.vol_bps;
+        round.auction_start = env.ledger().timestamp();
         round.spot_ref = spot;
         storage::set_round(&env, Some(&round));
         storage::bump_instance(&env);
-        events::Repriced { index: round.index, spot }.publish(&env);
+        events::Repriced {
+            index: round.index,
+            spot,
+            start_rate: px.start_rate,
+            floor_rate: px.floor_rate,
+            value: px.value,
+            vol_bps: px.vol_bps,
+        }
+        .publish(&env);
         round
     }
 

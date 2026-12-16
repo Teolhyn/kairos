@@ -14,10 +14,20 @@ pub struct VaultParams {
     /// cutoff: nothing sells once less than that remains.
     pub min_expiry_secs: u64,
     pub max_expiry_secs: u64,
-    /// Auction start and floor price, as bps of collateral per day to expiry
-    /// (scaled by `sqrt(days to expiry)` when the round starts).
-    pub start_premium_bps: u32,
-    pub floor_premium_bps: u32,
+    /// Auction start and floor price as multiples (bps) of the option's
+    /// on-chain value: e.g. 13000 and 6000 run from 1.3x to 0.6x of it.
+    pub start_mult_bps: u32,
+    pub floor_mult_bps: u32,
+    /// Realized volatility from the oracle's recent history is scaled by
+    /// this (bps; implied volatility usually trades above realized) and then
+    /// clamped to `min_vol_bps..=max_vol_bps` (annualized bps).
+    pub vol_mult_bps: u32,
+    pub min_vol_bps: u32,
+    pub max_vol_bps: u32,
+    /// Oracle records read for the volatility estimate, and the fewest
+    /// returns accepted (fewer and the round cannot be priced).
+    pub vol_records: u32,
+    pub min_vol_samples: u32,
     /// Seconds the price takes to fall from the start to the floor.
     pub auction_secs: u64,
     /// Fills revert once spot has moved more than this (bps) since the
@@ -63,6 +73,11 @@ pub struct Round {
     /// Auction start and floor rates: 7-decimal fractions of collateral per option.
     pub start_rate: i128,
     pub floor_rate: i128,
+    /// The option's on-chain value per option, in the vault asset, when the
+    /// current price path was set.
+    pub value: i128,
+    /// Annualized volatility (bps) the value used, before the smile.
+    pub vol_bps: u32,
     /// When the current price path began (the start, or the last re-price).
     pub auction_start: u64,
     /// Oracle spot the current price path was set at.

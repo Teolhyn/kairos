@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countdown, expiryLabel, nf, pct, px } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { RICH, fairMultiple, fmtDuration, fmtMultiple, guardNote, priceAt, soldShare, usdOf } from "@/lib/auction";
+import { fmtDuration, fmtMultiple, fmtPath, fmtVol, guardNote, priceAt, soldShare, usdOf, valueMultiple } from "@/lib/auction";
 import { relay, type AuctionView, type VaultRow } from "@/lib/relay";
 import { bal, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,8 @@ export default function Vaults() {
     <>
       <PageHeader title="Vaults">
         Each vault writes out-of-the-money options against its deposits and sells them in an on-chain auction every round. The
-        price starts high and falls to a floor; anyone can buy. The premium is the yield. Deposits and withdrawals made during a
+        vault values its option on-chain from the oracle price and the volatility it measures in the oracle's recent history, then
+        auctions it from above that value to below it; anyone can buy. The premium is the yield. Deposits and withdrawals made during a
         live round are queued until the round settles.{" "}
         <Link to="/docs/yield" className="text-foreground underline underline-offset-4">
           How the yield works
@@ -64,16 +65,17 @@ export default function Vaults() {
 }
 
 /** The price ticking every second, without re-rendering the card. */
-function LivePrice({ a, spot, fair }: { a: AuctionView; spot: number; fair?: number }) {
+function LivePrice({ a, spot }: { a: AuctionView; spot: number }) {
   const now = useNow(1000);
-  const p = n7(priceAt(a, now));
+  const raw = priceAt(a, now);
+  const p = n7(raw);
   const usd = usdOf(a, p, spot);
-  const m = fairMultiple(usd, fair);
+  const m = valueMultiple(a, raw);
   return (
     <span className="num">
       {p.toFixed(6)} {a.asset}
       {a.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(usd)}</span>}
-      {m !== undefined && <span className={m > RICH ? "text-down" : "text-muted-foreground"}> · {fmtMultiple(m)}</span>}
+      {m !== undefined && <span className="text-muted-foreground"> · {fmtMultiple(m)}</span>}
     </span>
   );
 }
@@ -188,7 +190,18 @@ function VaultCard({ v }: { v: VaultRow }) {
                 {v.underlying} {px(n7(round.strike))} {v.strategy === "call" ? "call" : "put"}, {expiryLabel(Number(round.expiry))}
               </KV>
               <KV label="Price now">
-                <LivePrice a={auction} spot={spot} fair={series?.fair} />
+                <LivePrice a={auction} spot={spot} />
+              </KV>
+              <KV label="Option value">
+                <span className="num">
+                  {n7(BigInt(auction.value)).toFixed(6)} {v.asset}
+                  <span className="text-muted-foreground">
+                    {" "}· {fmtVol(auction)} measured on-chain
+                  </span>
+                </span>
+              </KV>
+              <KV label="Auction">
+                <span className="text-muted-foreground">{fmtPath(auction)}</span>
               </KV>
               <KV label="Sold">
                 <span className="num">

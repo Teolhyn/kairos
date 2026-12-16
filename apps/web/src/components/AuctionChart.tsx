@@ -1,7 +1,8 @@
 /**
  * A vault auction's price path on the chart paper: a white line falling from
  * the start to the floor and then flat, solid up to now and faint after; a
- * blue dot for the price now, and a blue mark per fill sized by amount.
+ * dashed line at the vault's on-chain value of the option; a blue dot for
+ * the price now, and a blue mark per fill sized by amount.
  * Only this component ticks every second.
  */
 import { useEffect, useRef, useState } from "react";
@@ -33,6 +34,7 @@ export function AuctionChart({ a, sales = [], digits = 4, height = 150 }: { a: A
   const pad = { l: 2, r: 2, t: 22, b: 22 };
   const { start, floor } = pathEnds(a);
   const [p0, pf] = [n7(start), n7(floor)];
+  const value = n7(BigInt(a.value));
   const atFloor = a.auctionStart + a.auctionSecs;
   const t0 = a.startedAt;
   const t1 = Math.max(atFloor + a.auctionSecs * 0.3, now + 60);
@@ -74,6 +76,15 @@ export function AuctionChart({ a, sales = [], digits = 4, height = 150 }: { a: A
         floor {pf.toFixed(digits)}
       </text>
       <line x1={0} x2={W} y1={Y(0)} y2={Y(0)} stroke={RULE} />
+      {/* The vault's own value of the option */}
+      {value > 0 && value < yMax && (
+        <g>
+          <line x1={0} x2={W} y1={Y(value)} y2={Y(value)} stroke={INK} strokeOpacity={0.35} strokeDasharray="1 3" />
+          <text x={W - 2} y={Y(value) - 5} textAnchor="end" fontSize={10} fill={MUTED}>
+            value {value.toFixed(digits)}
+          </text>
+        </g>
+      )}
 
       {repriced && (
         <g>

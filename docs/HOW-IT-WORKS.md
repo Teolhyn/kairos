@@ -51,7 +51,7 @@ Both parties authorize the same atomic transaction. As a result, no deposits are
 
 ## Vaults
 
-A vault pools deposits and sells options with them every round, in an on-chain Dutch auction: the price per option starts high and falls to a floor, and anyone can buy any part of what is left at the price of the moment. There is no keeper and no market maker in the loop: anyone can start a round, buy, re-price a paused auction or settle. The full explanation is in [Where the yield comes from](#yield).
+A vault pools deposits and sells options with them every round, in an on-chain Dutch auction. The vault values the option itself, with Black-Scholes on the oracle price and the volatility it measures from the oracle's recent history, and auctions it from 1.3× that value down to 0.6×. Anyone can buy any part of what is left at the price of the moment. There is no keeper and no market maker in the loop: anyone can start a round, buy, re-price a paused auction or settle. The full explanation is in [Where the yield comes from](#yield).
 
 ## Directional products
 

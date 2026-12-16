@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { deployment } from "@/lib/deployment";
 import { countdown, expiryLabel, nf, pct, px, strike as fmtStrike } from "@/lib/format";
 import { isVanilla, maxPayout, pnlAtExpiry, useAccount, useMediaQuery, useNow } from "@/lib/hooks";
-import { RICH, fairMultiple, fmtMultiple, guardShort, richNote, usdOf } from "@/lib/auction";
+import { GOOD_MULTIPLE, fmtMultiple, fmtVol, guardShort, usdOf, valueMultiple } from "@/lib/auction";
 import { relay, type AuctionView, type SeriesView } from "@/lib/relay";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -198,7 +198,7 @@ function Quote({ s, side, selected, onPick }: { s?: SeriesView; side: "buy" | "s
       <button
         onClick={() => onPick({ id: s.id, side })}
         className="num text-[10px] font-semibold text-up"
-        title={`${auction.vaultName} auction: ${p.toFixed(6)} ${auction.asset} (≈ ${px(usd)} USDC${s.fair ? `, ${fmtMultiple(usd / s.fair)}` : ""}), ${(Number(auction.remaining) / 1e7).toLocaleString("en-US")} left`}
+        title={`${auction.vaultName} auction: ${p.toFixed(6)} ${auction.asset} (≈ ${px(usd)} USDC, ${fmtMultiple(valueMultiple(auction, BigInt(auction.price)))}), ${(Number(auction.remaining) / 1e7).toLocaleString("en-US")} left`}
       >
         V
       </button>
@@ -414,11 +414,12 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   // The book only helps when someone rests on the other side; otherwise ask the maker over RFQ.
   const bookFor = (sd: "buy" | "sell") => vanilla && (sd === "buy" ? series.ask : series.bid) > 0;
   // Buying: the vault auction when it is no dearer than the book's ask (same
-  // taker fee) and not well above fair value; an expensive auction is never the default.
+  // taker fee) and near the vault's own value of the option; an auction still
+  // high on its way down is never the default.
   const defaultVenue = (sd: "buy" | "sell"): Venue => {
     const vaultUsd = auction && auctionOpen ? usdOf(auction, Number(auction.price) / 1e7, spot) : Infinity;
-    const fairOk = !series.fair || vaultUsd <= series.fair * RICH;
-    if (sd === "buy" && auctionOpen && fairOk && (!bookFor("buy") || vaultUsd < series.ask)) return "vault";
+    const near = auction ? (valueMultiple(auction, BigInt(auction.price)) ?? Infinity) <= GOOD_MULTIPLE : false;
+    if (sd === "buy" && auctionOpen && near && (!bookFor("buy") || vaultUsd < series.ask)) return "vault";
     return bookFor(sd) ? "book" : "rfq";
   };
   const [venue, setVenue] = useState<Venue>(defaultVenue(side));
@@ -442,8 +443,7 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   }, [side, held, series.id]);
   const qty = Number(size) || 0;
   const vaultPx = auction ? usdOf(auction, Number(vault.price) / 1e7, spot) : 0;
-  const vaultMultiple = fairMultiple(vaultPx, series.fair);
-  const vaultRich = venue === "vault" ? richNote(vaultMultiple) : undefined;
+  const vaultMultiple = auction ? valueMultiple(auction, vault.price) : undefined;
   const px0 = venue === "vault" ? vaultPx : venue === "rfq" && quote ? Math.abs(Number(quote.quote.premium) / 1e7) / qty : Number(price) || 0;
   const premium = px0 * qty;
   const fee = (premium * TAKER_BPS) / 10_000;
@@ -604,9 +604,13 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
               <span className="num">
                 {fromUnits(vault.price, 6)} {auction.asset}
                 {auction.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(vaultPx)}</span>}
-                {vaultMultiple !== undefined && (
-                  <span className={vaultRich ? "text-down" : "text-muted-foreground"}> · {fmtMultiple(vaultMultiple)}</span>
-                )}
+                {vaultMultiple !== undefined && <span className="text-muted-foreground"> · {fmtMultiple(vaultMultiple)}</span>}
+              </span>
+            </KV>
+            <KV label="Option value">
+              <span className="num">
+                {fromUnits(BigInt(auction.value), 6)} {auction.asset}
+                <span className="text-muted-foreground"> · {fmtVol(auction)} on-chain</span>
               </span>
             </KV>
             <KV label="Cost">{vault.cost ? `${fromUnits(vault.cost, 4)} ${auction.asset}` : "—"}</KV>
@@ -661,11 +665,10 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
             {quote ? "Quote expired, request again" : "Request quote"}
           </Button>
         )}
-        <Hint className={venue === "vault" && ((vault.problem && qty > 0) || vaultRich) ? "text-down" : undefined}>
+        <Hint className={venue === "vault" && vault.problem && qty > 0 ? "text-down" : undefined}>
           {venue === "vault"
             ? (qty > 0 && vault.problem) ||
-              vaultRich ||
-              `The vault writes these against its own ${auction?.asset} and sells them in a falling-price auction; you pay the price when your transaction lands, in ${auction?.asset}. You pay exactly the price shown, fixed when you sign.`
+              `The vault values this option on-chain from the oracle and the volatility it measures there, then auctions it from above that value to below it. It writes them against its own ${auction?.asset}; you pay exactly the price shown, in ${auction?.asset}, fixed when you sign.`
             : venue === "book"
             ? long
               ? "Escrows USDC at your limit. Whatever matches fills now; the rest rests as an order you can cancel from Portfolio. Resting orders must be worth at least 0.1 USDC."

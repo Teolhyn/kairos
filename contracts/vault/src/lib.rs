@@ -23,8 +23,14 @@
 //!   last `min_expiry_secs` before it;
 //! - fills revert once spot has moved more than `max_spot_move_bps` since
 //!   the price was set; `reprice` then restarts the auction from the top;
-//! - the price never goes below the floor, `floor_premium_bps` per day to
-//!   expiry (scaled by the square root of the days left).
+//! - the price never goes below the floor, `floor_mult_bps` of the option's
+//!   value.
+//!
+//! The value comes from the chain alone: Black-Scholes on the oracle spot,
+//! the strike and the time left, with volatility measured from the oracle's
+//! last `vol_records` records (scaled by `vol_mult_bps`, clamped to
+//! `min_vol_bps..=max_vol_bps`, then the demo maker's smile). The auction runs
+//! from `start_mult_bps` of that value down to `floor_mult_bps`.
 //!
 //! Funds are only locked while options are outstanding. Between rounds
 //! deposits and withdrawals are instant; during a round they queue and are
