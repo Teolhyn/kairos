@@ -3,7 +3,7 @@ use kairos_shared::{
     ttl::{INSTANCE_BUMP, INSTANCE_THRESHOLD, PERSISTENT_BUMP, PERSISTENT_THRESHOLD},
     types::{FeeConfig, Series, Settlement},
 };
-use soroban_sdk::{contracttype, Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, Executable, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 
 use crate::types::{Holding, PriceSource, SeriesKey, SeriesTotals, UnderlyingConfig};
 
@@ -291,8 +291,20 @@ pub fn position_ids(env: &Env, who: &Address) -> Vec<u32> {
     get_p(env, &DataKey::Positions(who.clone())).unwrap_or(Vec::new(env))
 }
 
+/// Whether `who` gets a position index. Wasm contracts don't: those that
+/// hold options (the order book's escrow, vaults) track their own series, and
+/// a shared index they all write would grow under concurrent transactions,
+/// so a transaction simulated just before another lands would run out of the
+/// write bytes it reserved.
+fn indexed(who: &Address) -> bool {
+    !matches!(who.executable(), Some(Executable::Wasm(_)))
+}
+
 /// Adds `id` to the account's index (best effort, bounded).
 pub fn index_position(env: &Env, who: &Address, id: u32) {
+    if !indexed(who) {
+        return;
+    }
     let mut ids = position_ids(env, who);
     if ids.contains(id) || ids.len() >= MAX_INDEXED_POSITIONS {
         return;
@@ -303,6 +315,9 @@ pub fn index_position(env: &Env, who: &Address, id: u32) {
 
 /// Removes `id` from the index once the account holds nothing in it.
 pub fn unindex_if_empty(env: &Env, who: &Address, id: u32) {
+    if !indexed(who) {
+        return;
+    }
     let h = holding(env, id, who);
     if h.long != 0 || h.short != 0 {
         return;

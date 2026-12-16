@@ -262,3 +262,15 @@ fn order_ids_encode_where_the_order_rests() {
     assert_eq!(f.book.try_get_order(&bid), Err(Ok(crate::Error::OrderNotFound.into())));
     assert_eq!(f.book.get_order(&ask).size, 10 * ONE);
 }
+
+#[test]
+fn escrow_held_by_the_book_is_not_indexed() {
+    let f = Fixture::new();
+    let s = f.trader();
+    f.ask(&s, 9 * CENT, 10 * ONE);
+    // The book holds the escrowed longs, but keeps no position index: one
+    // shared index entry would grow under concurrent placements.
+    assert_eq!(f.core.long_balance(&f.put, &f.book.address), 10 * ONE);
+    assert_eq!(f.core.positions(&f.book.address).len(), 0);
+    assert_eq!(f.core.positions(&s).len(), 1);
+}
