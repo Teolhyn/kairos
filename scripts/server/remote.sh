@@ -13,14 +13,29 @@ set -euo pipefail
 APP="/opt/$NAME"
 WEB="/var/www/$NAME"
 DATA_HOME="/var/lib/$NAME"
-SNIPPET="/etc/caddy/$NAME.caddy"
-IMPORT="import $SNIPPET"
 UNIT_DIR=/etc/systemd/system
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
+
+# Finds the Caddyfile: $CADDYFILE if it exists, else the --config of a
+# running caddy process. Sets CADDYFILE, SNIPPET (next to it) and IMPORT;
+# without one, SNIPPET goes in $APP and nothing is imported.
+find_caddy() {
+  if [ ! -f "$CADDYFILE" ]; then
+    local running
+    running=$(pgrep -a caddy 2>/dev/null | sed -n 's/.*--config[ =]\([^ ]*\).*/\1/p' | head -1)
+    [ -n "$running" ] && [ -f "$running" ] && CADDYFILE=$running
+  fi
+  if [ -f "$CADDYFILE" ]; then
+    SNIPPET="$(dirname "$CADDYFILE")/$NAME.caddy"
+  else
+    SNIPPET="$APP/$NAME.caddy"
+  fi
+  IMPORT="import $SNIPPET"
+}
 
 have_caddy() { command -v caddy >/dev/null && [ -f "$CADDYFILE" ]; }
 
@@ -133,6 +148,7 @@ EOF
   systemctl restart "$NAME-vault-bot"
 
   say "Caddy"
+  find_caddy
   cat >"$SNIPPET" <<EOF
 # Kairos ($NAME): written by scripts/server/remote.sh, removed by remove.sh.
 $DOMAIN {
@@ -155,7 +171,10 @@ EOF
     caddy_apply "$backup"
     say "done: https://$DOMAIN (Caddyfile backup: $backup)"
   else
-    say "Caddy not found at $CADDYFILE: add '$IMPORT' to your Caddy config yourself"
+    say "no Caddyfile found (looked at $CADDYFILE and running caddy processes)"
+    echo "    The site block is in $SNIPPET. Add it to your Caddy config, or rerun with"
+    echo "    CADDYFILE=/path/to/Caddyfile. The relay (127.0.0.1:$PORT) and the build in $WEB are running."
+    pgrep -a caddy || echo "    (no caddy process found; is Caddy running in Docker?)"
   fi
   systemctl --no-pager --lines=0 status "$NAME-relay" "$NAME-vault-bot" || true
 }
@@ -167,6 +186,7 @@ remove() {
   rm -f "$UNIT_DIR/$NAME-relay.service" "$UNIT_DIR/$NAME-vault-bot.service"
   systemctl daemon-reload
 
+  find_caddy
   if [ -f "$SNIPPET" ] || { [ -f "$CADDYFILE" ] && grep -qxF "$IMPORT" "$CADDYFILE"; }; then
     say "Caddy"
     if have_caddy; then
