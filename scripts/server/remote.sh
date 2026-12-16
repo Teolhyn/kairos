@@ -11,7 +11,7 @@ set -euo pipefail
 
 : "${NAME:?}" "${DOMAIN:?}" "${PORT:?}" "${NETWORK:?}" "${CADDYFILE:?}" "${STAGE:?}"
 APP="/opt/$NAME"
-WEB="/var/www/$NAME"
+WEB="${WEB_DIR:-/var/www/$NAME}"
 DATA_HOME="/var/lib/$NAME"
 UNIT_DIR=/etc/systemd/system
 
@@ -110,7 +110,7 @@ Wants=network-online.target
 [Service]
 User=$NAME
 WorkingDirectory=$APP
-Environment=HOME=$DATA_HOME NETWORK=$NETWORK PORT=$PORT BIND=127.0.0.1
+Environment=HOME=$DATA_HOME NETWORK=$NETWORK PORT=$PORT BIND=${BIND:-127.0.0.1}
 ExecStart=$pnpm --filter @kairos/relay start
 Restart=always
 RestartSec=5
@@ -154,7 +154,7 @@ EOF
 $DOMAIN {
 	encode zstd gzip
 	handle_path /api/* {
-		reverse_proxy 127.0.0.1:$PORT
+		reverse_proxy ${UPSTREAM:-127.0.0.1}:$PORT
 	}
 	handle {
 		root * $WEB

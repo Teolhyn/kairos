@@ -8,6 +8,12 @@ NAME="${NAME:-kairos}"
 DOMAIN="${DOMAIN:-kairos.hynnaconsulting.fi}"
 # Relay port on the server's loopback; Caddy proxies https://DOMAIN/api/* to it.
 PORT="${PORT:-8790}"
+# Address the relay listens on. 127.0.0.1 suits a Caddy on the host; a Caddy
+# in Docker needs one it can reach, e.g. 0.0.0.0 (the relay is public via
+# /api anyway).
+BIND="${BIND:-127.0.0.1}"
+# Where the web build is served from (must be visible to Caddy).
+WEB_DIR="${WEB_DIR:-/var/www/$NAME}"
 # Deployment file: deployments/<NETWORK>.json.
 NETWORK="${NETWORK:-testnet}"
 # The server's main Caddyfile, which gets one `import` line for this install.

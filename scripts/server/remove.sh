@@ -24,7 +24,7 @@ ssh_open "$HOST"
 ssh "${SSH_OPTS[@]}" "$HOST" "mkdir -p ~/$STAGE"
 rsync -az -e "ssh ${SSH_OPTS[*]}" "$HERE/remote.sh" "$HOST:$STAGE/remote.sh"
 # shellcheck disable=SC2029 # expand the settings locally on purpose
-ssh "${SSH_OPTS[@]}" -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" remove $PURGE"
+ssh "${SSH_OPTS[@]}" -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' BIND='$BIND' WEB_DIR='$WEB_DIR' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" remove $PURGE"
 if [ "$PURGE" = "--purge" ]; then
   ssh "${SSH_OPTS[@]}" "$HOST" "rm -rf ~/$STAGE"
 fi

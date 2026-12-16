@@ -44,4 +44,4 @@ rsync -az -e "ssh ${SSH_OPTS[*]}" "$HERE/remote.sh" "$HOST:$STAGE/remote.sh"
 
 echo "==> installing on $HOST (sudo may ask for your password)"
 # shellcheck disable=SC2029 # expand the settings locally on purpose
-ssh "${SSH_OPTS[@]}" -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" install"
+ssh "${SSH_OPTS[@]}" -t "$HOST" "S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S env NAME='$NAME' DOMAIN='$DOMAIN' PORT='$PORT' BIND='$BIND' WEB_DIR='$WEB_DIR' NETWORK='$NETWORK' CADDYFILE='$CADDYFILE' STAGE=\"\$HOME/$STAGE\" bash \"\$HOME/$STAGE/remote.sh\" install"
