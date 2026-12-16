@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countdown, expiryLabel, nf, pct, px } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { fmtDuration, guardNote, priceAt, soldShare, usdOf } from "@/lib/auction";
+import { RICH, fairMultiple, fmtDuration, fmtMultiple, guardNote, priceAt, soldShare, usdOf } from "@/lib/auction";
 import { relay, type AuctionView, type VaultRow } from "@/lib/relay";
 import { bal, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -64,15 +64,16 @@ export default function Vaults() {
 }
 
 /** The price ticking every second, without re-rendering the card. */
-function LivePrice({ a, spot }: { a: AuctionView; spot: number }) {
+function LivePrice({ a, spot, fair }: { a: AuctionView; spot: number; fair?: number }) {
   const now = useNow(1000);
   const p = n7(priceAt(a, now));
-  const floor = n7(priceAt(a, a.auctionStart + a.auctionSecs));
+  const usd = usdOf(a, p, spot);
+  const m = fairMultiple(usd, fair);
   return (
     <span className="num">
       {p.toFixed(6)} {a.asset}
-      {a.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(usdOf(a, p, spot))}</span>}
-      <span className="text-muted-foreground"> · {floor ? (p / floor).toFixed(1) : "–"}× floor</span>
+      {a.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(usd)}</span>}
+      {m !== undefined && <span className={m > RICH ? "text-down" : "text-muted-foreground"}> · {fmtMultiple(m)}</span>}
     </span>
   );
 }
@@ -187,7 +188,7 @@ function VaultCard({ v }: { v: VaultRow }) {
                 {v.underlying} {px(n7(round.strike))} {v.strategy === "call" ? "call" : "put"}, {expiryLabel(Number(round.expiry))}
               </KV>
               <KV label="Price now">
-                <LivePrice a={auction} spot={spot} />
+                <LivePrice a={auction} spot={spot} fair={series?.fair} />
               </KV>
               <KV label="Sold">
                 <span className="num">

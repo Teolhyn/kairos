@@ -22,6 +22,21 @@ export function pathEnds(a: AuctionView): { start: bigint; floor: bigint } {
 /** USD value of `units` of the vault asset. */
 export const usdOf = (a: { asset: string }, units: number, spot: number) => (a.asset === "USDC" ? units : units * spot);
 
+/** Above this multiple of model fair value, the UI warns that waiting is likely cheaper. */
+export const RICH = 1.5;
+
+/** Price as a multiple of model fair value (both USD per option); undefined without a fair value. */
+export const fairMultiple = (usd: number, fair: number | undefined) => (fair && fair > 0 ? usd / fair : undefined);
+
+/** "1.4× fair", or nothing without a fair value. */
+export const fmtMultiple = (m: number | undefined) => (m === undefined ? "" : `${m.toFixed(m < 10 ? 1 : 0)}× fair`);
+
+/** Warning when the auction is well above fair value. */
+export const richNote = (m: number | undefined) =>
+  m !== undefined && m > RICH
+    ? `The auction is at ${m.toFixed(1)}× the model fair value. Its price keeps falling, so waiting is likely cheaper.`
+    : undefined;
+
 /** Seconds until the price reaches the floor (0 once there). */
 export const floorIn = (a: AuctionView, now: number) => Math.max(0, a.auctionStart + a.auctionSecs - now);
 

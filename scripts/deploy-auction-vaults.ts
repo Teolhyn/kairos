@@ -41,17 +41,19 @@ function stellar(args: string[]): string {
 
 /**
  * Round rules for testnet. Prices are per day to expiry (scaled by the
- * square root of the days left): a one-day round starts at 1% of collateral
- * per option and falls to 0.05% over 30 minutes.
+ * square root of the days left): a one-day round starts at 0.4% of
+ * collateral per option and falls to 0.05% over an hour. For a call about 5%
+ * out of the money that starts near 1.4× model fair value, so most of the hour
+ * is spent close to fair rather than far above it.
  */
 const params = {
   min_otm_bps: 300,
   max_otm_bps: 1_500,
   min_expiry_secs: 3_600,
   max_expiry_secs: 8 * 86_400,
-  start_premium_bps: 100,
+  start_premium_bps: 40,
   floor_premium_bps: 5,
-  auction_secs: 1_800,
+  auction_secs: 3_600,
   max_spot_move_bps: 150,
   min_fill_bps: 100,
   deposit_cap: (100_000_000n * ONE).toString(),

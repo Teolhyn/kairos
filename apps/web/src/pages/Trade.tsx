@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { deployment } from "@/lib/deployment";
 import { countdown, expiryLabel, nf, pct, px, strike as fmtStrike } from "@/lib/format";
 import { isVanilla, maxPayout, pnlAtExpiry, useAccount, useMediaQuery, useNow } from "@/lib/hooks";
-import { guardShort, usdOf } from "@/lib/auction";
+import { RICH, fairMultiple, fmtMultiple, guardShort, richNote, usdOf } from "@/lib/auction";
 import { relay, type AuctionView, type SeriesView } from "@/lib/relay";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -198,7 +198,7 @@ function Quote({ s, side, selected, onPick }: { s?: SeriesView; side: "buy" | "s
       <button
         onClick={() => onPick({ id: s.id, side })}
         className="num text-[10px] font-semibold text-up"
-        title={`${auction.vaultName} auction: ${p.toFixed(6)} ${auction.asset} (≈ ${px(usd)} USDC), ${(Number(auction.remaining) / 1e7).toLocaleString("en-US")} left`}
+        title={`${auction.vaultName} auction: ${p.toFixed(6)} ${auction.asset} (≈ ${px(usd)} USDC${s.fair ? `, ${fmtMultiple(usd / s.fair)}` : ""}), ${(Number(auction.remaining) / 1e7).toLocaleString("en-US")} left`}
       >
         V
       </button>
@@ -413,10 +413,12 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   const auctionOpen = auction?.guard === "open";
   // The book only helps when someone rests on the other side; otherwise ask the maker over RFQ.
   const bookFor = (sd: "buy" | "sell") => vanilla && (sd === "buy" ? series.ask : series.bid) > 0;
-  // Buying: the cheaper of the book's ask and a vault auction, after the same taker fee.
+  // Buying: the vault auction when it is no dearer than the book's ask (same
+  // taker fee) and not well above fair value; an expensive auction is never the default.
   const defaultVenue = (sd: "buy" | "sell"): Venue => {
     const vaultUsd = auction && auctionOpen ? usdOf(auction, Number(auction.price) / 1e7, spot) : Infinity;
-    if (sd === "buy" && auctionOpen && (!bookFor("buy") || vaultUsd < series.ask)) return "vault";
+    const fairOk = !series.fair || vaultUsd <= series.fair * RICH;
+    if (sd === "buy" && auctionOpen && fairOk && (!bookFor("buy") || vaultUsd < series.ask)) return "vault";
     return bookFor(sd) ? "book" : "rfq";
   };
   const [venue, setVenue] = useState<Venue>(defaultVenue(side));
@@ -440,6 +442,8 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   }, [side, held, series.id]);
   const qty = Number(size) || 0;
   const vaultPx = auction ? usdOf(auction, Number(vault.price) / 1e7, spot) : 0;
+  const vaultMultiple = fairMultiple(vaultPx, series.fair);
+  const vaultRich = venue === "vault" ? richNote(vaultMultiple) : undefined;
   const px0 = venue === "vault" ? vaultPx : venue === "rfq" && quote ? Math.abs(Number(quote.quote.premium) / 1e7) / qty : Number(price) || 0;
   const premium = px0 * qty;
   const fee = (premium * TAKER_BPS) / 10_000;
@@ -600,6 +604,9 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
               <span className="num">
                 {fromUnits(vault.price, 6)} {auction.asset}
                 {auction.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(vaultPx)}</span>}
+                {vaultMultiple !== undefined && (
+                  <span className={vaultRich ? "text-down" : "text-muted-foreground"}> · {fmtMultiple(vaultMultiple)}</span>
+                )}
               </span>
             </KV>
             <KV label="Cost">{vault.cost ? `${fromUnits(vault.cost, 4)} ${auction.asset}` : "—"}</KV>
@@ -654,9 +661,10 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
             {quote ? "Quote expired, request again" : "Request quote"}
           </Button>
         )}
-        <Hint className={venue === "vault" && vault.problem && qty > 0 ? "text-down" : undefined}>
+        <Hint className={venue === "vault" && ((vault.problem && qty > 0) || vaultRich) ? "text-down" : undefined}>
           {venue === "vault"
             ? (qty > 0 && vault.problem) ||
+              vaultRich ||
               `The vault writes these against its own ${auction?.asset} and sells them in a falling-price auction; you pay the price when your transaction lands, in ${auction?.asset}. You pay exactly the price shown, fixed when you sign.`
             : venue === "book"
             ? long
