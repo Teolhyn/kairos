@@ -8,6 +8,7 @@ import fees from "../../../../docs/FEES.md?raw";
 import how from "../../../../docs/HOW-IT-WORKS.md?raw";
 import mm from "../../../../docs/MARKET-MAKING.md?raw";
 import risks from "../../../../docs/RISKS.md?raw";
+import vaultBot from "../../../../docs/VAULT-BOT.md?raw";
 import yieldDoc from "../../../../docs/YIELD.md?raw";
 
 const PAGES = [
@@ -16,6 +17,7 @@ const PAGES = [
   { slug: "fees", title: "Fees", md: fees },
   { slug: "risks", title: "Risks & trust", md: risks },
   { slug: "market-making", title: "Run a market maker", md: mm },
+  { slug: "vault-bot", title: "Run the vault bot", md: vaultBot },
   { slug: "architecture", title: "Architecture", md: arch },
 ];
 
@@ -23,7 +25,7 @@ export default function Docs() {
   const { "*": slug = "" } = useParams();
   const page = PAGES.find((p) => p.slug === slug) ?? PAGES[0];
   // Docs are our own markdown from the repo, bundled at build time.
-  const html = marked.parse(page.md.replace("(#yield)", "(/docs/yield)"), { async: false }) as string;
+  const html = marked.parse(page.md.replace("(#yield)", "(/docs/yield)").replace("(VAULT-BOT.md)", "(/docs/vault-bot)"), { async: false }) as string;
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page.slug]);

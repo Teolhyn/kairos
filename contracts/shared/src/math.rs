@@ -115,12 +115,65 @@ pub fn payoff(
     mul_div(amount, value, SCALE, rounding)
 }
 
+/// Integer square root (floor) of a non-negative value.
+pub fn isqrt(n: i128) -> Option<i128> {
+    if n < 0 {
+        return None;
+    }
+    if n < 2 {
+        return Some(n);
+    }
+    // Newton's method from an upper bound: converges downward to floor(sqrt(n)).
+    let mut x = n;
+    let mut y = (x + 1) / 2;
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    Some(x)
+}
+
+/// Seconds in a day.
+pub const DAY_SECS: u64 = 86_400;
+
+/// The auction's rate (7-decimal fraction of collateral) `elapsed` seconds
+/// after it started: linear from `start` to `floor` over `duration`, then flat.
+pub fn auction_rate_at(start: i128, floor: i128, duration: u64, elapsed: u64) -> Option<i128> {
+    if floor > start || duration == 0 {
+        return None;
+    }
+    if elapsed >= duration {
+        return Some(floor);
+    }
+    let left = mul_div(start - floor, (duration - elapsed) as i128, duration as i128, Rounding::Down)?;
+    floor.checked_add(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use OptionKind::*;
 
     const ONE: i128 = SCALE;
+
+    #[test]
+    fn integer_sqrt() {
+        assert_eq!(isqrt(0), Some(0));
+        assert_eq!(isqrt(1), Some(1));
+        assert_eq!(isqrt(15), Some(3));
+        assert_eq!(isqrt(16), Some(4));
+        assert_eq!(isqrt(SCALE * SCALE * 7), Some(26_457_513));
+        assert_eq!(isqrt(-1), None);
+    }
+
+    #[test]
+    fn auction_rates() {
+        assert_eq!(auction_rate_at(1_000, 100, 100, 0), Some(1_000));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 50), Some(550));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 100), Some(100));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 1_000), Some(100));
+        assert_eq!(auction_rate_at(100, 1_000, 100, 0), None);
+    }
 
     #[test]
     fn mul_div_rounding() {

@@ -1,6 +1,6 @@
 import { OptionKind } from "@kairos/sdk";
 import { describe, expect, it } from "vitest";
-import { niceStep, specsFor, strikeLadder, upcomingExpiries } from "../src/schedule.js";
+import { niceStep, pickSeries, specsFor, strikeLadder, upcomingExpiries } from "../src/schedule.js";
 
 describe("schedule", () => {
   it("lists two dailies and the next Friday at 08:00 UTC", () => {
@@ -37,5 +37,39 @@ describe("schedule", () => {
       [40_000, 42_500], [40_000, 45_000], [42_500, 45_000], [42_500, 47_500], [45_000, 47_500], [45_000, 50_000], [47_500, 50_000],
     ]);
     expect(specs).toHaveLength(2 * 28);
+  });
+});
+
+describe("pickSeries", () => {
+  const now = 1_000_000;
+  const day = 86_400;
+  const mk = (id: number, kind: OptionKind, strike: number, expiry: number, strike2 = 0) => ({
+    id,
+    underlying: "XLM",
+    kind,
+    strike: BigInt(Math.round(strike * 1e7)),
+    strike2: BigInt(Math.round(strike2 * 1e7)),
+    expiry,
+  });
+  const rules = { minOtmBps: 300, maxOtmBps: 1_500, minTte: 3_600 + 1_800, maxTte: 8 * day };
+  const series = [
+    mk(1, OptionKind.Call, 0.26, now + day), // 4% OTM
+    mk(2, OptionKind.Call, 0.27, now + day), // 8%
+    mk(3, OptionKind.Call, 0.3, now + day), // 20%: outside the band
+    mk(4, OptionKind.Call, 0.255, now + 2 * day), // 2%: too close
+    mk(5, OptionKind.Call, 0.26, now + 3_000), // too soon
+    mk(6, OptionKind.Put, 0.24, now + day), // 4%
+    mk(7, OptionKind.CallSpread, 0.26, now + day, 0.27),
+    mk(8, OptionKind.Call, 0.262, now + 2 * day),
+  ];
+  it("takes the soonest expiry, then the strike closest to the money", () => {
+    expect(pickSeries(series, "XLM", OptionKind.Call, 0.25, rules, now)?.id).toBe(1);
+    expect(pickSeries(series, "XLM", OptionKind.Put, 0.25, rules, now)?.id).toBe(6);
+  });
+  it("respects the band and the time window", () => {
+    // Spot 0.2535: series 1 is only 2.6% OTM, so the 8% strike is next.
+    expect(pickSeries(series, "XLM", OptionKind.Call, 0.2535, rules, now)?.id).toBe(2);
+    expect(pickSeries(series, "XLM", OptionKind.Call, 0.1, rules, now)).toBeUndefined();
+    expect(pickSeries(series, "ETH", OptionKind.Call, 0.25, rules, now)).toBeUndefined();
   });
 });

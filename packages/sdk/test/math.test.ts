@@ -1,6 +1,18 @@
 /** The same vectors as contracts/shared/src/math.rs: the UI must agree with the chain. */
 import { describe, expect, it } from "vitest";
-import { OptionKind, collateralRequired, fee, mulDiv, normalizePrice, payoff, premium, validStrikes } from "../src/math.js";
+import {
+  OptionKind,
+  auctionPrice,
+  auctionRateAt,
+  collateralRequired,
+  fee,
+  isqrt,
+  mulDiv,
+  normalizePrice,
+  payoff,
+  premium,
+  validStrikes,
+} from "../src/math.js";
 import { SCALE } from "../src/units.js";
 
 const ONE = SCALE;
@@ -80,5 +92,26 @@ describe("payoff", () => {
         expect(hold <= owe && owe <= c).toBe(true);
       }
     }
+  });
+});
+
+describe("vault auctions", () => {
+  it("integer sqrt", () => {
+    expect(isqrt(0n)).toBe(0n);
+    expect(isqrt(15n)).toBe(3n);
+    expect(isqrt(16n)).toBe(4n);
+    expect(isqrt(ONE * ONE * 7n)).toBe(26_457_513n);
+  });
+  it("rates match the contract", () => {
+    expect(auctionRateAt(1_000n, 100n, 100n, 0n)).toBe(1_000n);
+    expect(auctionRateAt(1_000n, 100n, 100n, 50n)).toBe(550n);
+    expect(auctionRateAt(1_000n, 100n, 100n, 1_000n)).toBe(100n);
+  });
+  it("prices calls per unit and puts per strike", () => {
+    const r = { strike: 2_000_000n, start_rate: 100_000n, floor_rate: 10_000n, auction_start: 1_000n };
+    expect(auctionPrice(Call, r, 100n, 1_000n)).toBe(100_000n);
+    expect(auctionPrice(Call, r, 100n, 1_050n)).toBe(55_000n);
+    expect(auctionPrice(Put, r, 100n, 2_000n)).toBe(2_000n); // 0.2 * 1% = 0.002
+    expect(auctionPrice(Put, { ...r, floor_rate: 1n, start_rate: 1n }, 100n, 2_000n)).toBe(1n);
   });
 });

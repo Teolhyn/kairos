@@ -12,7 +12,6 @@ pub const MAX_HISTORY: u32 = 52;
 pub enum DataKey {
     // instance
     Admin,
-    Keeper,
     Config,
     Params,
     State,
@@ -62,14 +61,6 @@ pub fn admin(env: &Env) -> Address {
 
 pub fn set_admin(env: &Env, a: &Address) {
     env.storage().instance().set(&DataKey::Admin, a);
-}
-
-pub fn keeper(env: &Env) -> Address {
-    env.storage().instance().get(&DataKey::Keeper).unwrap()
-}
-
-pub fn set_keeper(env: &Env, a: &Address) {
-    env.storage().instance().set(&DataKey::Keeper, a);
 }
 
 pub fn config(env: &Env) -> VaultConfig {

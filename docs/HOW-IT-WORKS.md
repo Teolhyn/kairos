@@ -51,7 +51,7 @@ Both parties authorize the same atomic transaction. As a result, no deposits are
 
 ## Vaults
 
-A vault pools deposits and sells options with them every round. The full explanation is in [Where the yield comes from](#yield).
+A vault pools deposits and sells options with them every round, in an on-chain Dutch auction. The vault values the option itself, with Black-Scholes on the oracle price and the volatility it measures from the oracle's recent history, and auctions it from 1.3× that value down to 0.6×. Anyone can buy any part of what is left at the price of the moment. There is no keeper and no market maker in the loop: anyone can start a round, buy, re-price a paused auction or settle. The full explanation is in [Where the yield comes from](#yield).
 
 ## Directional products
 
@@ -69,7 +69,7 @@ The most you can lose is the premium you paid, and the most you can make is know
 | `options-core` | Series registry, long/short ledger, collateral, oracle settlement, fee schedule |
 | `orderbook` | Central limit order book |
 | `rfq` | Atomic settlement of signed quotes |
-| `vault` | Option-selling vault (one instance per strategy) |
+| `vault` | Option-selling vault with its own Dutch auction (one instance per strategy) |
 | `mock-oracle` | SEP-40 oracle for tests (testnet uses Reflector) |
 
 Every contract is split the same way: `contract.rs` holds thin entrypoints, `helpers/` holds the logic, and `storage.rs`, `events.rs` and `errors.rs` hold storage access, events and errors. The contracts depend on a shared crate for types, interfaces and fixed-point math, and that math is mirrored in TypeScript so the UI shows the exact numbers the chain will compute.

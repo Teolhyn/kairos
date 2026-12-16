@@ -9,12 +9,15 @@ Nothing is printed, borrowed or incentivized, and there are no token emissions. 
 Here is one round of the **XLM Covered Call** vault:
 
 1. **You deposit XLM.** Between rounds, shares are minted right away at the current share price. During a round, your deposit waits and joins at the next round's price.
-2. **The keeper opens a round.** It picks a call that is at least 3% out of the money, with the soonest eligible expiry. It then takes a market maker's RFQ bid for it.
-3. **The vault writes and sells in one transaction.** All of the vault's XLM goes into the core as collateral. The maker pays the premium **in XLM**, straight into the vault. The protocol keeps a 10% performance fee on that premium.
-4. **At expiry, the round settles.** Anyone can trigger this.
+2. **A round starts.** Anyone may start it; normally the vault bot does, the moment the vault is idle. The series must be a call 3–15% out of the money against the oracle spot, inside the expiry window. The vault bot picks the soonest expiry and the strike closest to the money.
+3. **The vault values the call on-chain.** It reads the last 20 oracle prices (5 minutes apart, so the last ~100 minutes), measures their realized volatility, scales it by 1.1 (option buyers usually pay above realized volatility) and clamps it to 30–200%. It adds the same volatility smile the demo market maker uses, then prices the call with Black-Scholes from the oracle spot, the strike and the time left. Nothing here comes from the admin or a bot except those bounds.
+4. **The vault auctions the calls around that value.** The price per option starts at 1.3× the value and falls in a straight line to 0.6× over an hour, then stays there until an hour before expiry. Because the value already accounts for how far out of the money the strike is, how long is left and how volatile XLM has been, the auction is narrow for every strike. Anyone can buy any part of what is left, at the price of the moment: one buyer may take 40% early at a higher price and another the rest later at a lower one. Each buy writes the options against the vault's XLM and mints them to the buyer, who pays **in XLM** plus the 0.30% taker fee. The protocol keeps a 10% performance fee on the premium.
+   - Sales pause if the strike gets closer than 3% to spot, or if spot moves more than 1.5% since the auction priced. Anyone may then re-price, which values the option again at the new spot and volatility and restarts the auction from the top.
+   - Whatever nobody buys stays unsold: its XLM never leaves the vault, and it earns nothing that round.
+5. **At expiry, the round settles.** Anyone can trigger this.
    - XLM finishes **below the strike**: the calls expire worthless. The vault gets all of its XLM back and **keeps the premium**.
    - XLM finishes **above the strike**: the vault pays the holders `(S − K)/S` XLM per option. Its upside above the strike is capped, but it still keeps the premium.
-5. **Queued withdrawals and deposits are processed** at the closing share price, and the next round can open.
+6. **Queued withdrawals and deposits are processed** at the closing share price, and the next round can open.
 
 ## Worked example
 
@@ -23,17 +26,18 @@ Take a deposit of **10,000 XLM** with spot at **$0.1200**. The vault sells 10,00
 | | XLM |
 |---|---|
 | Premium received | 100.00 |
-| RFQ taker fee (0.30%) | −0.30 |
-| Performance fee (10%) | −9.97 |
-| **Net premium** | **89.73** |
+| Performance fee (10%) | −10.00 |
+| **Net premium** | **90.00** |
+
+The buyers pay the 0.30% taker fee on top, so it does not come out of the vault.
 
 What you end up with at expiry:
 
 | XLM at expiry | Paid to option holders | Vault ends with | In USD | vs. just holding XLM |
 |---|---|---|---|---|
-| $0.1100 (−8%) | 0 | 10,089.73 XLM | $1,109.87 | +$9.87 |
-| $0.1300 (+8%) | 0 | 10,089.73 XLM | $1,311.66 | +$11.66 |
-| $0.1600 (+33%) | 1,875.00 | 8,214.73 XLM | $1,314.36 | −$285.64 |
+| $0.1100 (−8%) | 0 | 10,090.00 XLM | $1,109.90 | +$9.90 |
+| $0.1300 (+8%) | 0 | 10,090.00 XLM | $1,311.70 | +$11.70 |
+| $0.1600 (+33%) | 1,875.00 | 8,215.00 XLM | $1,314.40 | −$285.60 |
 
 That is about **0.9% per week** on the XLM itself. It costs you any rally beyond the strike: in the third row the vault still gains in dollars, but less than simply holding would have.
 
@@ -53,7 +57,9 @@ The premium is the price of that convexity. Over time, implied volatility has te
 - **A sharp rally (covered calls) or a crash (puts)** can cost more than many weeks of premium.
 - **Smart contract risk.** The contracts are tested but have not been audited.
 - **Oracle risk.** Settlement uses Reflector's price for the expiry's 5-minute bucket. If no record exists 24 hours after expiry, the admin may set the price by hand. This is the one place where you trust the admin.
-- **Keeper risk.** The keeper chooses strikes and accepts quotes. It is bounded on-chain: the strike must be at least 3% out of the money against the oracle spot, expiry must fall within the allowed window, and the premium must meet a minimum. A bad keeper can therefore stall a vault or sell cheaply within those bounds, but it cannot take the vault's funds.
+- **Thin auctions.** If nobody buys, the unsold part of the round earns nothing and its collateral sits idle until the round ends. Prices are set by whoever bids before the floor, so a quiet market sells near the floor (0.6× the vault's value).
+- **Volatility measured on a short window.** The vault's value uses about 100 minutes of oracle prices. A calm stretch before a volatile day undervalues the option (clamped at 30%), a brief spike overvalues it (clamped at 200%). The auction range absorbs some of this; the bounds and multipliers are admin settings within hard caps.
+- **No keeper risk.** No one chooses the buyer or the price. Whoever starts a round can only pick a series inside the on-chain band, and the auction's start, floor and guards are fixed parameters with hard caps in the contract.
 
 ## Share accounting
 

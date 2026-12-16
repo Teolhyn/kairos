@@ -7,7 +7,7 @@
 
 use soroban_sdk::{contractclient, Address, Env, Symbol, Vec};
 
-use crate::types::{Asset, FeeConfig, PriceData, Quote, Series, Settlement};
+use crate::types::{Asset, FeeConfig, PriceData, Quote, Series, Settlement, UnderlyingInfo};
 
 /// The subset of the options core used by the order book, RFQ and vaults.
 #[contractclient(name = "OptionsCoreClient")]
@@ -17,6 +17,7 @@ pub trait OptionsCoreInterface {
     fn usdc(env: Env) -> Address;
     fn is_paused(env: Env) -> bool;
     fn spot(env: Env, underlying: Symbol) -> i128;
+    fn underlyings(env: Env) -> Vec<UnderlyingInfo>;
     fn settlement(env: Env, series_id: u32) -> Option<Settlement>;
     fn long_balance(env: Env, series_id: u32, holder: Address) -> i128;
     fn short_balance(env: Env, series_id: u32, writer: Address) -> i128;
@@ -40,5 +41,7 @@ pub trait PriceOracleInterface {
     fn resolution(env: Env) -> u32;
     fn lastprice(env: Env, asset: Asset) -> Option<PriceData>;
     fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData>;
+    /// The last `records` records, most recent first (Reflector skips gaps).
+    fn prices(env: Env, asset: Asset, records: u32) -> Option<Vec<PriceData>>;
     fn assets(env: Env) -> Vec<Asset>;
 }

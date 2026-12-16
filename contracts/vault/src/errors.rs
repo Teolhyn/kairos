@@ -4,7 +4,7 @@ use soroban_sdk::contracterror;
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
-    /// Caller is not the admin / keeper.
+    /// Caller is not the admin.
     Unauthorized = 1,
     /// Amount must be positive.
     InvalidAmount = 2,
@@ -20,10 +20,10 @@ pub enum Error {
     ExpiryOutOfRange = 7,
     /// Strike is not far enough out of the money.
     NotOutOfTheMoney = 8,
-    /// Premium is below the minimum.
-    PremiumTooLow = 9,
-    /// The quote does not match the round being opened.
-    InvalidQuote = 10,
+    /// The offered price per option is below the auction's price now.
+    PriceBelowAuction = 9,
+    /// Spot moved too far since the auction priced: `reprice` first.
+    SpotMoved = 10,
     /// Deposit would exceed the cap.
     CapExceeded = 11,
     /// Not enough shares.
@@ -38,4 +38,14 @@ pub enum Error {
     InvalidParams = 16,
     /// No pending deposit to cancel.
     NoPendingDeposit = 17,
+    /// Past the sale cutoff.
+    SaleClosed = 18,
+    /// Buy is below the minimum fill and does not take the rest.
+    FillTooSmall = 19,
+    /// Buy is larger than what is left, or nothing is left.
+    NothingToSell = 20,
+    /// Re-pricing needs spot to have moved past the guard with the strike still out of the money.
+    RepriceNotAllowed = 21,
+    /// The oracle's recent history is too thin to measure volatility.
+    VolUnavailable = 22,
 }

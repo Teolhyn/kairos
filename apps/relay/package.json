@@ -2,14 +2,15 @@
   "name": "@kairos/relay",
   "version": "0.1.0",
   "private": true,
-  "description": "Kairos off-chain services: RFQ relay, market-maker bot, keeper and testnet faucet",
+  "description": "Kairos off-chain services: RFQ relay, market-maker bot, vault bot, keeper and testnet faucet",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "maker": "tsx src/bot.ts"
+    "maker": "tsx src/bot.ts",
+    "vault-bot": "tsx src/vault-bot.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

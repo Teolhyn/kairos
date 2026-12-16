@@ -1,16 +1,12 @@
 /**
- * Keeper: lists strike ladders, fixes settlement prices after expiry,
- * clears expired books, and settles and rolls the vaults. Everything it does
- * is permissionless or bounded on-chain (vault guards), so a misbehaving
- * keeper can stall the venue but not steal from it.
+ * Keeper: lists strike ladders, fixes settlement prices after expiry and
+ * clears expired books. Vaults need no keeper: they auction their own rounds
+ * (see vault-bot.ts for the bot that starts, re-prices and settles them).
  */
-import { OptionKind, OracleClient, invokeWithAuth, quoteFromJson, toNumber, type Series } from "@kairos/sdk";
+import { OracleClient, invokeWithAuth } from "@kairos/sdk";
 import { deployment, keeper, keeperLock, keys, log, reader, server } from "./env.js";
 import { getSeries, refreshSeries, spotOf } from "./market.js";
-import { vaultBid } from "./maker.js";
 import { specKey, specsFor, upcomingExpiries } from "./schedule.js";
-
-const BPS = 10_000n;
 
 /** Lists any missing series for the upcoming expiries. */
 export async function listLadders() {
@@ -64,72 +60,6 @@ export async function settleExpired() {
       }
     }
   });
-}
-
-/** Picks the round's series: soonest valid expiry, closest strike that is OTM enough. */
-function pickSeries(underlying: string, kind: OptionKind, minOtmBps: number, minTte: number, maxTte: number): Series | undefined {
-  const now = Math.floor(Date.now() / 1000);
-  const spot = spotOf(underlying);
-  const candidates = getSeries().filter(
-    (s) =>
-      s.underlying === underlying &&
-      s.kind === kind &&
-      s.expiry - now >= minTte + 300 &&
-      s.expiry - now <= maxTte &&
-      (kind === OptionKind.Call
-        ? toNumber(s.strike) >= spot * (1 + minOtmBps / 10_000)
-        : toNumber(s.strike) <= spot * (1 - minOtmBps / 10_000)),
-  );
-  if (candidates.length === 0) return undefined;
-  const expiry = Math.min(...candidates.map((s) => s.expiry));
-  const same = candidates.filter((s) => s.expiry === expiry);
-  same.sort((a, b) => (kind === OptionKind.Call ? Number(a.strike - b.strike) : Number(b.strike - a.strike)));
-  return same[0];
-}
-
-/** Settles finished rounds and opens new ones. */
-export async function runVaults() {
-  for (const v of deployment.vaults) {
-    await keeperLock.run(async () => {
-      try {
-        const info = await reader.vaultInfo(v.id);
-        const now = Math.floor(Date.now() / 1000);
-        if (info.round_active) {
-          const round = await reader.vaultRound(v.id);
-          if (round && Number(round.expiry) + 90 <= now) {
-            const r = await keeper.send(keeper.vault(v.id).settle_round(), "vault");
-            log("keeper", `${v.name}: round ${r.index} settled, loss ${toNumber(BigInt(r.loss))}`);
-          }
-          return;
-        }
-        const assets = BigInt(info.total_assets);
-        if (assets <= 0n) return;
-        const p = info.params;
-        const kind = v.strategy === "call" ? OptionKind.Call : OptionKind.Put;
-        const s = pickSeries(v.underlying, kind, Number(p.min_otm_bps), Number(p.min_expiry_secs), Number(p.max_expiry_secs));
-        if (!s) return;
-        const amount = kind === OptionKind.Call ? assets : (assets * 10_000_000n) / s.strike;
-        const collateral = kind === OptionKind.Call ? amount : (amount * s.strike + 9_999_999n) / 10_000_000n;
-        const minPremium = (collateral * BigInt(p.min_premium_bps) + BPS - 1n) / BPS;
-        const q = vaultBid(s, amount, v.strategy === "call" ? "underlying" : "usdc", v.id, minPremium);
-        const spec = keeper.vault(v.id).spec;
-        const args = spec.funcArgsToScVals("roll", { series_id: s.id, quote: quoteFromJson(q) });
-        await invokeWithAuth({
-          server,
-          networkPassphrase: deployment.networkPassphrase,
-          source: keys.keeper,
-          contractId: v.id,
-          method: "roll",
-          args,
-          authSigners: [keys.maker],
-          contract: "vault",
-        });
-        log("keeper", `${v.name}: rolled into series ${s.id}, premium ${toNumber(-BigInt(q.premium))}`);
-      } catch (e) {
-        log("keeper", `${v.name} failed: ${(e as Error).message}`);
-      }
-    });
-  }
 }
 
 /** Mock-oracle deployments only: keeps prices fresh with a gentle random walk. */

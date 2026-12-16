@@ -74,6 +74,13 @@ export interface Client {
   assets: (options?: MethodOptions) => Promise<AssembledTransaction<Array<Asset>>>
 
   /**
+   * Construct and simulate a prices transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Records of the last `records` buckets up to the latest price, most
+   * recent first, skipping buckets without one (like Reflector).
+   */
+  prices: ({asset, records}: {asset: Asset, records: u32}, options?: MethodOptions) => Promise<AssembledTransaction<Option<Array<PriceData>>>>
+
+  /**
    * Construct and simulate a decimals transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   decimals: (options?: MethodOptions) => Promise<AssembledTransaction<u32>>
@@ -119,6 +126,7 @@ export class Client extends ContractClient {
         "AAAABQAAAAAAAAAAAAAACFByaWNlU2V0AAAAAQAAAAlwcmljZV9zZXQAAAAAAAADAAAAAAAAAAVhc3NldAAAAAAAB9AAAAAFQXNzZXQAAAAAAAABAAAAAAAAAAVwcmljZQAAAAAAAAsAAAAAAAAAAAAAAAl0aW1lc3RhbXAAAAAAAAAGAAAAAAAAAAI=",
         "AAAAAAAAAEVQcmljZSByZWNvcmRlZCBmb3IgdGhlIGJ1Y2tldCBjb250YWluaW5nIGB0aW1lc3RhbXBgLCBsaWtlIFJlZmxlY3Rvci4AAAAAAAAFcHJpY2UAAAAAAAACAAAAAAAAAAVhc3NldAAAAAAAB9AAAAAFQXNzZXQAAAAAAAAAAAAACXRpbWVzdGFtcAAAAAAAAAYAAAABAAAD6AAAB9AAAAAJUHJpY2VEYXRhAAAA",
         "AAAAAAAAAAAAAAAGYXNzZXRzAAAAAAAAAAAAAQAAA+oAAAfQAAAABUFzc2V0AAAA",
+        "AAAAAAAAAH9SZWNvcmRzIG9mIHRoZSBsYXN0IGByZWNvcmRzYCBidWNrZXRzIHVwIHRvIHRoZSBsYXRlc3QgcHJpY2UsIG1vc3QKcmVjZW50IGZpcnN0LCBza2lwcGluZyBidWNrZXRzIHdpdGhvdXQgb25lIChsaWtlIFJlZmxlY3RvcikuAAAAAAZwcmljZXMAAAAAAAIAAAAAAAAABWFzc2V0AAAAAAAH0AAAAAVBc3NldAAAAAAAAAAAAAAHcmVjb3JkcwAAAAAEAAAAAQAAA+gAAAPqAAAH0AAAAAlQcmljZURhdGEAAAA=",
         "AAAAAAAAAAAAAAAIZGVjaW1hbHMAAAAAAAAAAQAAAAQ=",
         "AAAAAAAAAAAAAAAJbGFzdHByaWNlAAAAAAAAAQAAAAAAAAAFYXNzZXQAAAAAAAfQAAAABUFzc2V0AAAAAAAAAQAAA+gAAAfQAAAACVByaWNlRGF0YQAAAA==",
         "AAAAAAAAAIdSZWNvcmRzIGBwcmljZWAgZm9yIHRoZSByZXNvbHV0aW9uIGJ1Y2tldCBjb250YWluaW5nIGB0aW1lc3RhbXBgLgpCYWNrZmlsbGluZyBvbGRlciBidWNrZXRzIGlzIGFsbG93ZWQ7IGBsYXN0cHJpY2VgIG9ubHkgbW92ZXMgZm9yd2FyZC4AAAAACXNldF9wcmljZQAAAAAAAAMAAAAAAAAABWFzc2V0AAAAAAAH0AAAAAVBc3NldAAAAAAAAAAAAAAFcHJpY2UAAAAAAAALAAAAAAAAAAl0aW1lc3RhbXAAAAAAAAAGAAAAAA==",
@@ -132,6 +140,7 @@ export class Client extends ContractClient {
   public readonly fromJSON = {
     price: this.txFromJSON<Option<PriceData>>,
         assets: this.txFromJSON<Array<Asset>>,
+        prices: this.txFromJSON<Option<Array<PriceData>>>,
         decimals: this.txFromJSON<u32>,
         lastprice: this.txFromJSON<Option<PriceData>>,
         set_price: this.txFromJSON<null>,

@@ -22,7 +22,7 @@ export interface Fill {
   price: number;
   /** Unix seconds. */
   ts: number;
-  source: "book" | "rfq";
+  source: "book" | "rfq" | "vault";
   /** True when a multi-leg premium had to be split by model value. */
   approx?: boolean;
 }

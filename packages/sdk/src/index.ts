@@ -7,6 +7,8 @@ export * from "./errors.js";
 export * from "./types.js";
 export * from "./client.js";
 export * from "./rfq.js";
+export * from "./vaults.js";
 export * from "./invoke.js";
 export { Client as OracleClient } from "./bindings/oracle.js";
 export { Client as OrderBookClient } from "./bindings/orderbook.js";
+export { Guard as VaultGuard } from "./bindings/vault.js";

@@ -26,6 +26,8 @@ export interface Deployment {
   friendbotUrl?: string;
   /** Base URL of the RFQ relay / faucet service. */
   relayUrl: string;
+  /** Faucet service, when it is not the relay (a second deployment sharing one testnet core). */
+  faucetUrl?: string;
   contracts: {
     core: string;
     orderbook: string;

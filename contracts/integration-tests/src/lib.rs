@@ -75,18 +75,26 @@ impl Venue {
                 OptionVault,
                 (
                     admin.clone(),
-                    keeper.clone(),
                     core.address.clone(),
-                    rfq.address.clone(),
                     String::from_str(&env, "XLM Covered Call"),
                     Symbol::new(&env, "XLM"),
                     OptionKind::Call,
                     xlm.address.clone(),
                     VaultParams {
                         min_otm_bps: 500,
+                        max_otm_bps: 3_000,
                         min_expiry_secs: DAY,
                         max_expiry_secs: 8 * DAY,
-                        min_premium_bps: 5,
+                        start_mult_bps: 13_000,
+                        floor_mult_bps: 6_000,
+                        vol_mult_bps: 11_000,
+                        min_vol_bps: 3_000,
+                        max_vol_bps: 20_000,
+                        vol_records: 20,
+                        min_vol_samples: 10,
+                        auction_secs: 3_600,
+                        max_spot_move_bps: 200,
+                        min_fill_bps: 100,
                         deposit_cap: 10_000_000 * ONE,
                     },
                 ),
@@ -102,13 +110,32 @@ impl Venue {
         Symbol::new(&self.env, s)
     }
 
+    /// Records `price` now, behind 20 five-minute records swinging 0.25%
+    /// (about 81% realized volatility), so vaults can measure volatility.
     pub fn set_price(&self, s: &str, price: i128) {
         let ts = self.env.ledger().timestamp();
-        self.oracle.set_price(&Asset::Other(self.sym(s)), &(price * 10_000_000), &ts);
+        let (asset, raw) = (Asset::Other(self.sym(s)), price * 10_000_000);
+        let now = ts - ts % 300;
+        for i in (1..=20u64).rev().filter(|i| now >= i * 300) {
+            let p = if i % 2 == 1 { raw * 10_025 / 10_000 } else { raw };
+            self.oracle.set_price(&asset, &p, &(now - i * 300));
+        }
+        self.oracle.set_price(&asset, &raw, &ts);
     }
 
     pub fn warp(&self, ts: u64) {
         self.env.ledger().set_timestamp(ts);
+    }
+
+    /// Buys `amount` from the vault's live auction at its current price.
+    /// Returns (cost paid to the vault, taker fee, performance fee).
+    pub fn buy_from_vault(&self, buyer: &Address, amount: i128) -> (i128, i128, i128) {
+        let price = self.cc_vault.auction().unwrap().price;
+        let cost = self.cc_vault.buy(buyer, &amount, &price);
+        let fees = self.core.fees();
+        let fee = kairos_shared::math::fee(cost, fees.taker_bps).unwrap();
+        let perf = kairos_shared::math::fee(cost, fees.vault_performance_bps).unwrap();
+        (cost, fee, perf)
     }
 
     /// A fresh account holding `usdc`, `xlm` and `btc` (whole units).
