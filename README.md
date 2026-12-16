@@ -38,7 +38,7 @@ Every option is European, cash-settled and fully collateralized, and is settled 
 | `packages/sdk` | TypeScript client, generated bindings, RFQ signing helpers and the Black-Scholes pricer |
 | `apps/relay` | RFQ desk, demo market maker, keeper (listing, settling, vault rolls) and faucet |
 | `apps/web` | Landing page, trading terminal, vaults, directional products, portfolio and docs |
-| `docs/` | [How it works](docs/HOW-IT-WORKS.md), [yield](docs/YIELD.md), [fees](docs/FEES.md), [risks](docs/RISKS.md), [architecture](docs/ARCHITECTURE.md) |
+| `docs/` | [How it works](docs/HOW-IT-WORKS.md), [yield](docs/YIELD.md), [fees](docs/FEES.md), [risks](docs/RISKS.md), [architecture](docs/ARCHITECTURE.md), [market making](docs/MARKET-MAKING.md) |
 
 ## Quickstart
 
@@ -54,6 +54,7 @@ pnpm bindings              # regenerate packages/sdk/src/bindings
 pnpm setup:testnet         # keys, test assets, deploy and wire everything
 pnpm dev                   # relay on :8790 and web on :5173
 pnpm e2e:testnet           # book trade, RFQ fill, vault roll, Reflector settlement
+pnpm maker                 # your own market maker: one config file, see docs/MARKET-MAKING.md
 ```
 
 `pnpm setup:testnet` writes two files:

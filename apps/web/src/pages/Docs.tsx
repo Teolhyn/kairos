@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import arch from "../../../../docs/ARCHITECTURE.md?raw";
 import fees from "../../../../docs/FEES.md?raw";
 import how from "../../../../docs/HOW-IT-WORKS.md?raw";
+import mm from "../../../../docs/MARKET-MAKING.md?raw";
 import risks from "../../../../docs/RISKS.md?raw";
 import yieldDoc from "../../../../docs/YIELD.md?raw";
 
@@ -14,6 +15,7 @@ const PAGES = [
   { slug: "yield", title: "Where the yield comes from", md: yieldDoc },
   { slug: "fees", title: "Fees", md: fees },
   { slug: "risks", title: "Risks & trust", md: risks },
+  { slug: "market-making", title: "Run a market maker", md: mm },
   { slug: "architecture", title: "Architecture", md: arch },
 ];
 

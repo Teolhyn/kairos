@@ -9,3 +9,5 @@ dist/
 test_snapshots/
 .DS_Store
 apps/relay/data/
+maker.config.json
+.kairos-maker-key

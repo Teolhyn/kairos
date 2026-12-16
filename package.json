@@ -10,6 +10,7 @@
     "bindings": "tsx scripts/bindings.ts",
     "setup:testnet": "tsx scripts/setup-testnet.ts",
     "e2e:testnet": "pnpm --filter @kairos/relay exec tsx src/e2e.ts",
+    "maker": "pnpm --filter @kairos/relay exec tsx src/bot.ts",
     "dev": "pnpm --parallel --filter @kairos/relay --filter @kairos/web dev",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

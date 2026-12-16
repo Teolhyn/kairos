@@ -3,15 +3,11 @@
  * refreshed in the background so UIs make one request instead of hundreds
  * of simulations.
  */
-import {
-  OptionKind,
-  priceSeries,
-  seriesName,
-  smileVol,
-  toNumber,
-  type Series,
-} from "@kairos/sdk";
+import { OptionKind, seriesName, toNumber, type Series } from "@kairos/sdk";
 import { deployment, log, pool, reader } from "./env.js";
+import { fairValue } from "./fair.js";
+
+export { fairValue };
 
 export interface SeriesView {
   id: number;
@@ -62,13 +58,6 @@ export const spotOf = (u: string) => snapshot.spots[u];
 export async function refreshSeries() {
   series = await reader.listSeries();
   return series;
-}
-
-export function fairValue(s: Series, spot: number, now = Date.now() / 1000) {
-  const strike = toNumber(s.strike);
-  const strike2 = toNumber(s.strike2);
-  const g = priceSeries(s.kind, s.underlying, spot, strike, strike2, s.expiry - now);
-  return { ...g, iv: smileVol(s.underlying, spot, strike) };
 }
 
 export async function refreshSnapshot() {
