@@ -115,12 +115,76 @@ pub fn payoff(
     mul_div(amount, value, SCALE, rounding)
 }
 
+/// Integer square root (floor) of a non-negative value.
+pub fn isqrt(n: i128) -> Option<i128> {
+    if n < 0 {
+        return None;
+    }
+    if n < 2 {
+        return Some(n);
+    }
+    // Newton's method from an upper bound: converges downward to floor(sqrt(n)).
+    let mut x = n;
+    let mut y = (x + 1) / 2;
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    Some(x)
+}
+
+/// Seconds in a day, the unit vault auction rates are quoted per.
+pub const DAY_SECS: u64 = 86_400;
+
+/// A per-day auction rate in bps scaled to `tte` seconds to expiry, as a
+/// 7-decimal fraction of collateral: `bps / BPS * sqrt(tte / 1 day)`,
+/// rounded down.
+pub fn auction_rate(bps: u32, tte: u64) -> Option<i128> {
+    let root = isqrt((tte as i128).checked_mul(SCALE)?.checked_mul(SCALE)? / DAY_SECS as i128)?;
+    mul_div(bps as i128, root, BPS, Rounding::Down)
+}
+
+/// The auction's rate (7-decimal fraction of collateral) `elapsed` seconds
+/// after it started: linear from `start` to `floor` over `duration`, then flat.
+pub fn auction_rate_at(start: i128, floor: i128, duration: u64, elapsed: u64) -> Option<i128> {
+    if floor > start || duration == 0 {
+        return None;
+    }
+    if elapsed >= duration {
+        return Some(floor);
+    }
+    let left = mul_div(start - floor, (duration - elapsed) as i128, duration as i128, Rounding::Down)?;
+    floor.checked_add(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use OptionKind::*;
 
     const ONE: i128 = SCALE;
+
+    #[test]
+    fn integer_sqrt() {
+        assert_eq!(isqrt(0), Some(0));
+        assert_eq!(isqrt(1), Some(1));
+        assert_eq!(isqrt(15), Some(3));
+        assert_eq!(isqrt(16), Some(4));
+        assert_eq!(isqrt(SCALE * SCALE * 7), Some(26_457_513));
+        assert_eq!(isqrt(-1), None);
+    }
+
+    #[test]
+    fn auction_rates() {
+        // 50 bps/day at one day to expiry is 0.5%; at 7 days, 0.5% * sqrt(7).
+        assert_eq!(auction_rate(50, DAY_SECS), Some(50_000));
+        assert_eq!(auction_rate(50, 7 * DAY_SECS), Some(132_287));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 0), Some(1_000));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 50), Some(550));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 100), Some(100));
+        assert_eq!(auction_rate_at(1_000, 100, 100, 1_000), Some(100));
+        assert_eq!(auction_rate_at(100, 1_000, 100, 0), None);
+    }
 
     #[test]
     fn mul_div_rounding() {

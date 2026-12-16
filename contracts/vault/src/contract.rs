@@ -1,7 +1,7 @@
 use kairos_shared::{
     interfaces::OptionsCoreClient,
     math::{self, Rounding},
-    types::{OptionKind, Quote},
+    types::OptionKind,
     SCALE,
 };
 use soroban_sdk::{
@@ -11,10 +11,11 @@ use soroban_sdk::{
 use crate::{
     errors::Error,
     events,
-    helpers::{accounting, guards, sale},
+    helpers::{accounting, auction, guards},
     storage::{self, State},
     types::{
-        EpochResult, PendingDeposit, Round, Snapshot, UserPosition, VaultConfig, VaultInfo, VaultParams, WithdrawRequest,
+        Auction, EpochResult, Guard, PendingDeposit, Round, Snapshot, UserPosition, VaultConfig, VaultInfo, VaultParams,
+        WithdrawRequest,
     },
 };
 
@@ -59,9 +60,7 @@ impl OptionVault {
     pub fn __constructor(
         env: Env,
         admin: Address,
-        keeper: Address,
         core: Address,
-        rfq: Address,
         name: String,
         underlying: Symbol,
         kind: OptionKind,
@@ -70,8 +69,7 @@ impl OptionVault {
     ) {
         guards::check_params(&env, kind, &params);
         storage::set_admin(&env, &admin);
-        storage::set_keeper(&env, &keeper);
-        storage::set_config(&env, &VaultConfig { name, underlying, kind, asset, core, rfq });
+        storage::set_config(&env, &VaultConfig { name, underlying, kind, asset, core });
         storage::set_params(&env, &params);
         storage::bump_instance(&env);
     }
@@ -178,10 +176,11 @@ impl OptionVault {
 
     // ---- rounds --------------------------------------------------------------
 
-    /// Opens a round: writes options on `series_id` with all shareholder
-    /// assets and sells them to the maker of `quote`. Keeper only.
-    pub fn roll(env: Env, series_id: u32, quote: Quote) -> Round {
-        storage::keeper(&env).require_auth();
+    /// Opens a round on `series_id` and starts its auction. Anyone may call
+    /// it while the vault is idle; the series must pass the on-chain guards.
+    /// No collateral moves until options sell.
+    pub fn start_round(env: Env, caller: Address, series_id: u32) -> Round {
+        caller.require_auth();
         if storage::round(&env).is_some() {
             panic_with_error!(&env, Error::RoundActive);
         }
@@ -189,45 +188,132 @@ impl OptionVault {
         let params = storage::params(&env);
         let core = core(&env);
         let series = core.get_series(&series_id);
-        guards::check_series(&env, &cfg, &params, &series, core.spot(&cfg.underlying));
+        let spot = core.spot(&cfg.underlying);
+        guards::check_series(&env, &cfg, &params, &series, spot);
 
-        let mut state = storage::state(&env);
-        let amount = match cfg.kind {
+        let state = storage::state(&env);
+        let size = match cfg.kind {
             OptionKind::Call => state.total_assets,
             _ => math::mul_div(state.total_assets, SCALE, series.strike, Rounding::Down)
                 .unwrap_or_else(|| overflow(&env)),
         };
-        if amount <= 0 {
+        if size <= 0 {
             panic_with_error!(&env, Error::NothingToDeploy);
         }
-        let collateral = core.collateral_required(&series_id, &amount);
-        let vault = env.current_contract_address();
-        guards::check_quote(&env, &cfg, &params, &quote, &vault, series_id, amount, collateral);
-
-        let received = sale::sell(&env, &cfg, &series, amount, collateral, &quote);
-        let fees = core.fees();
-        let perf = math::fee(received, fees.vault_performance_bps).unwrap_or_else(|| overflow(&env)).min(received);
-        if perf > 0 {
-            asset(&env).transfer(&vault, &fees.treasury, &perf);
-        }
-        let premium = received - perf;
-        state.total_assets += premium;
-
+        let now = env.ledger().timestamp();
+        let (start_rate, floor_rate) = auction::rates(&env, &params, series.expiry - now);
         let round = Round {
             index: state.rounds_completed + 1,
             series_id,
             strike: series.strike,
             expiry: series.expiry,
-            amount,
-            collateral,
-            premium,
-            started_at: env.ledger().timestamp(),
+            size,
+            sold: 0,
+            collateral: 0,
+            proceeds: 0,
+            premium: 0,
+            start_rate,
+            floor_rate,
+            auction_start: now,
+            spot_ref: spot,
+            started_at: now,
+            assets_at_start: state.total_assets,
         };
+        storage::set_round(&env, Some(&round));
+        storage::bump_instance(&env);
+        events::RoundOpened { index: round.index, series_id, size, start_rate, floor_rate, spot, opened_by: caller }
+            .publish(&env);
+        round
+    }
+
+    /// Buys `amount` of the round's options at the current auction price, if
+    /// it is at most `max_price` per option. The buyer pays the price plus
+    /// the taker fee; the options are written against the vault's assets and
+    /// minted to the buyer. Returns what the buyer paid the vault.
+    pub fn buy(env: Env, buyer: Address, amount: i128, max_price: i128) -> i128 {
+        buyer.require_auth();
+        require_positive(&env, amount);
+        let mut round = storage::round(&env).unwrap_or_else(|| panic_with_error!(&env, Error::NoRound));
+        let cfg = storage::config(&env);
+        let params = storage::params(&env);
+        let core = core(&env);
+        let remaining = round.size - round.sold;
+        if remaining <= 0 || amount > remaining {
+            panic_with_error!(&env, Error::NothingToSell);
+        }
+        if amount < remaining && amount < auction::min_fill(&env, &params, &round) {
+            panic_with_error!(&env, Error::FillTooSmall);
+        }
+        let spot = core.spot(&cfg.underlying); // fails on a stale oracle
+        match auction::guard(&env, &cfg, &params, &round, Some(spot)) {
+            Guard::Open => {}
+            Guard::Closed => panic_with_error!(&env, Error::SaleClosed),
+            Guard::NotOtm => panic_with_error!(&env, Error::NotOutOfTheMoney),
+            Guard::SpotMoved => panic_with_error!(&env, Error::SpotMoved),
+            Guard::SoldOut | Guard::Stale => panic_with_error!(&env, Error::NothingToSell),
+        }
+        let now = env.ledger().timestamp();
+        let price = auction::price(&env, &cfg, &params, &round, now);
+        if price > max_price {
+            panic_with_error!(&env, Error::PriceAboveMax);
+        }
+        let cost = math::premium(price, amount, Rounding::Up).unwrap_or_else(|| overflow(&env));
+        let fees = core.fees();
+        let taker_fee = math::fee(cost, fees.taker_bps).unwrap_or_else(|| overflow(&env));
+        let perf = math::fee(cost, fees.vault_performance_bps).unwrap_or_else(|| overflow(&env)).min(cost);
+
+        let mut state = storage::state(&env);
+        let collateral = core.collateral_required(&round.series_id, &amount);
+        // Never lock more than the shareholders own (pending deposits and
+        // reserved withdrawals share the vault's balance).
+        if round.collateral + collateral > state.total_assets + cost - perf {
+            panic_with_error!(&env, Error::NothingToSell);
+        }
+
+        let vault = env.current_contract_address();
+        let tok = asset(&env);
+        tok.transfer(&buyer, &vault, &cost);
+        if taker_fee > 0 {
+            tok.transfer(&buyer, &fees.treasury, &taker_fee);
+        }
+        auction::write(&env, &cfg, &core, round.series_id, amount, &buyer);
+        if perf > 0 {
+            tok.transfer(&vault, &fees.treasury, &perf);
+        }
+
+        round.sold += amount;
+        round.collateral += collateral;
+        round.proceeds += cost;
+        round.premium += cost - perf;
+        state.total_assets += cost - perf;
         storage::set_state(&env, &state);
         storage::set_round(&env, Some(&round));
         storage::bump_instance(&env);
-        events::RoundOpened { index: round.index, series_id, amount, collateral, premium, performance_fee: perf }
+        events::Sold { index: round.index, buyer, amount, price, cost, fee: taker_fee, performance_fee: perf }
             .publish(&env);
+        cost
+    }
+
+    /// Restarts the auction from the top at today's spot after spot has
+    /// moved past the guard. Anyone may call it, but only then, and only
+    /// while the strike is still far enough out of the money.
+    pub fn reprice(env: Env) -> Round {
+        let mut round = storage::round(&env).unwrap_or_else(|| panic_with_error!(&env, Error::NoRound));
+        let cfg = storage::config(&env);
+        let params = storage::params(&env);
+        let spot = core(&env).spot(&cfg.underlying);
+        if auction::guard(&env, &cfg, &params, &round, Some(spot)) != Guard::SpotMoved {
+            panic_with_error!(&env, Error::RepriceNotAllowed);
+        }
+        let now = env.ledger().timestamp();
+        let (start_rate, floor_rate) = auction::rates(&env, &params, round.expiry - now);
+        round.start_rate = start_rate;
+        round.floor_rate = floor_rate;
+        round.auction_start = now;
+        round.spot_ref = spot;
+        storage::set_round(&env, Some(&round));
+        storage::bump_instance(&env);
+        events::Repriced { index: round.index, spot }.publish(&env);
         round
     }
 
@@ -244,12 +330,16 @@ impl OptionVault {
             Some(s) => s,
             None => core.settle_series(&round.series_id),
         };
-        let returned = core.settle_short(&env.current_contract_address(), &round.series_id);
+        let returned = if round.sold > 0 {
+            core.settle_short(&env.current_contract_address(), &round.series_id)
+        } else {
+            0
+        };
         let loss = round.collateral - returned;
 
         let mut state = storage::state(&env);
-        // pps at open: assets before the premium was added.
-        let start_pool = Snapshot { assets: state.total_assets - round.premium, shares: state.total_shares };
+        // Shares do not change during a round (deposits and withdrawals queue).
+        let start_pool = Snapshot { assets: round.assets_at_start, shares: state.total_shares };
         state.total_assets -= loss;
         let result = EpochResult {
             index: round.index,
@@ -258,7 +348,10 @@ impl OptionVault {
             settlement_price: settlement.price,
             started_at: round.started_at,
             expiry: round.expiry,
+            size: round.size,
+            sold: round.sold,
             collateral: round.collateral,
+            proceeds: round.proceeds,
             premium: round.premium,
             loss,
             pps_start: accounting::pps(&env, &start_pool),
@@ -273,6 +366,7 @@ impl OptionVault {
         events::RoundSettled {
             index: round.index,
             series_id: round.series_id,
+            sold: round.sold,
             settlement_price: settlement.price,
             loss,
             pps: result.pps_end,
@@ -282,11 +376,6 @@ impl OptionVault {
     }
 
     // ---- admin ---------------------------------------------------------------
-
-    pub fn set_keeper(env: Env, keeper: Address) {
-        storage::admin(&env).require_auth();
-        storage::set_keeper(&env, &keeper);
-    }
 
     pub fn set_params(env: Env, params: VaultParams) {
         storage::admin(&env).require_auth();
@@ -306,7 +395,6 @@ impl OptionVault {
         VaultInfo {
             config: storage::config(&env),
             params: storage::params(&env),
-            keeper: storage::keeper(&env),
             epoch: s.epoch,
             total_assets: s.total_assets,
             total_shares: s.total_shares,
@@ -342,6 +430,21 @@ impl OptionVault {
     /// The live round, if any.
     pub fn round(env: Env) -> Option<Round> {
         storage::round(&env)
+    }
+
+    /// The live round's auction at the current ledger time, if a round is live.
+    pub fn auction(env: Env) -> Option<Auction> {
+        let round = storage::round(&env)?;
+        let cfg = storage::config(&env);
+        let params = storage::params(&env);
+        let spot = core(&env).try_spot(&cfg.underlying).ok().and_then(|r| r.ok());
+        Some(Auction {
+            price: auction::price(&env, &cfg, &params, &round, env.ledger().timestamp()),
+            remaining: round.size - round.sold,
+            min_fill: auction::min_fill(&env, &params, &round),
+            guard: auction::guard(&env, &cfg, &params, &round, spot),
+            spot: spot.unwrap_or(0),
+        })
     }
 
     pub fn history(env: Env) -> Vec<EpochResult> {

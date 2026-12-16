@@ -2089,7 +2089,6 @@ dependencies = [
  "kairos-shared",
  "mock-oracle",
  "options-core",
- "rfq",
  "soroban-sdk",
 ]
 

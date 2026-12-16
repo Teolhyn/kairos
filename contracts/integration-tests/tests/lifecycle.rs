@@ -1,5 +1,5 @@
 //! One week on Kairos: every venue, every settlement path, every fee.
-use integration_tests::{Venue, EXPIRY, ONE};
+use integration_tests::{Venue, EXPIRY, ONE, T0};
 use kairos_shared::types::{Leg, OptionKind, Quote, Side};
 use orderbook::TimeInForce;
 use soroban_sdk::vec;
@@ -34,20 +34,19 @@ fn a_week_on_the_venue() {
     };
     assert_eq!(v.rfq.execute(&q, &bob), 9 * ONE);
 
-    // 3. Vault: the LP deposits 100k XLM; the keeper sells 20% OTM calls to the MM for 500 XLM.
+    // 3. Vault: the LP deposits 100k XLM and the vault auctions 20% OTM calls.
+    //    The MM buys 40% half an hour in and the rest at the floor.
     v.cc_vault.deposit(&lp, &(100_000 * ONE));
-    let bid = Quote {
-        id: 2,
-        maker: mm.clone(),
-        taker: Some(v.cc_vault.address.clone()),
-        legs: vec![&v.env, Leg { series_id: xlm_call, amount: 100_000 * ONE, taker_buys: false, open: true }],
-        premium_token: v.xlm.address.clone(),
-        premium: -500 * ONE,
-        valid_until: v.env.ledger().timestamp() + 30,
-    };
-    let round = v.cc_vault.roll(&xlm_call, &bid);
-    // 500 - 1.5 RFQ fee = 498.5; minus 10% performance fee = 448.65.
-    assert_eq!(round.premium, 44_865 * ONE / 100);
+    v.cc_vault.start_round(&mm, &xlm_call);
+    v.warp(T0 + 1_800);
+    v.set_price("XLM", ONE / 4);
+    let (c1, f1, p1) = v.buy_from_vault(&mm, 40_000 * ONE);
+    v.warp(T0 + 7_200);
+    v.set_price("XLM", ONE / 4);
+    let (c2, f2, p2) = v.buy_from_vault(&mm, 60_000 * ONE);
+    assert!(c2 * 2 < c1 * 3, "the later fill paid a lower price per option");
+    let round = v.cc_vault.round().unwrap();
+    assert_eq!((round.sold, round.premium), (100_000 * ONE, c1 + c2 - p1 - p2));
 
     // Expiry: BTC 105k (put OTM, spread half ITM), XLM 0.20 (call OTM).
     v.warp(EXPIRY);
@@ -73,9 +72,10 @@ fn a_week_on_the_venue() {
     let lp_out = v.cc_vault.withdraw(&lp, &(100_000 * ONE));
     assert_eq!(lp_out, 100_000 * ONE + round.premium);
 
-    // Treasury: book taker fee + RFQ fee (USDC) + settlement fee, and RFQ + performance fee (XLM).
+    // Treasury: book taker fee + RFQ fee + settlement fee (USDC), and the vault
+    // buyer's taker fees + performance fees (XLM).
     assert_eq!(v.usdc.balance(&v.treasury), 15 * ONE / 100 + 9 * ONE + 5 * ONE);
-    assert_eq!(v.xlm.balance(&v.treasury), 15 * ONE / 10 + 4_985 * ONE / 100);
+    assert_eq!(v.xlm.balance(&v.treasury), f1 + f2 + p1 + p2);
 
     // Nothing is left behind.
     for t in [&v.usdc, &v.xlm] {
@@ -96,16 +96,8 @@ fn vault_absorbs_an_itm_round_and_keeps_queues_fair() {
     let call = v.list("XLM", OptionKind::Call, 3 * ONE / 10, 0);
 
     v.cc_vault.deposit(&early, &(10_000 * ONE));
-    let bid = Quote {
-        id: 9,
-        maker: mm.clone(),
-        taker: None,
-        legs: vec![&v.env, Leg { series_id: call, amount: 10_000 * ONE, taker_buys: false, open: true }],
-        premium_token: v.xlm.address.clone(),
-        premium: -100 * ONE,
-        valid_until: v.env.ledger().timestamp() + 30,
-    };
-    v.cc_vault.roll(&call, &bid);
+    v.cc_vault.start_round(&mm, &call);
+    v.buy_from_vault(&mm, 10_000 * ONE);
     v.cc_vault.deposit(&late, &(10_000 * ONE)); // queued: must not share this round's loss
     v.cc_vault.withdraw(&early, &(10_000 * ONE)); // queued
 

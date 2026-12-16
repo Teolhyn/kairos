@@ -1,16 +1,30 @@
 use kairos_shared::types::OptionKind;
 use soroban_sdk::{contracttype, Address, String, Symbol};
 
-/// Risk guards and limits. Set by the admin, enforced on every roll.
+/// Auction settings and risk guards. Set by the admin, enforced on-chain.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VaultParams {
-    /// Minimum distance from spot to strike, in bps (e.g. 500 = 5% OTM).
+    /// Strike band against the oracle spot, in bps: at least `min_otm_bps`
+    /// out of the money (also checked at every fill) and at most `max_otm_bps`
+    /// (checked at the start, so a starter cannot pick an absurd strike).
     pub min_otm_bps: u32,
+    pub max_otm_bps: u32,
+    /// Time to expiry allowed at the start. `min_expiry_secs` is also the sale
+    /// cutoff: nothing sells once less than that remains.
     pub min_expiry_secs: u64,
     pub max_expiry_secs: u64,
-    /// Minimum premium as bps of collateral (e.g. 5 = 0.05% per round).
-    pub min_premium_bps: u32,
+    /// Auction start and floor price, as bps of collateral per day to expiry
+    /// (scaled by `sqrt(days to expiry)` when the round starts).
+    pub start_premium_bps: u32,
+    pub floor_premium_bps: u32,
+    /// Seconds the price takes to fall from the start to the floor.
+    pub auction_secs: u64,
+    /// Fills revert once spot has moved more than this (bps) since the
+    /// auction priced; anyone may then `reprice`.
+    pub max_spot_move_bps: u32,
+    /// Smallest fill, in bps of the round's size, unless it takes the rest.
+    pub min_fill_bps: u32,
     /// Maximum shareholder assets plus pending deposits.
     pub deposit_cap: i128,
 }
@@ -26,10 +40,9 @@ pub struct VaultConfig {
     /// Collateral and accounting asset.
     pub asset: Address,
     pub core: Address,
-    pub rfq: Address,
 }
 
-/// The live round.
+/// The live round and its auction.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Round {
@@ -37,11 +50,60 @@ pub struct Round {
     pub series_id: u32,
     pub strike: i128,
     pub expiry: u64,
-    pub amount: i128,
+    /// Options on offer this round.
+    pub size: i128,
+    /// Options sold so far.
+    pub sold: i128,
+    /// Collateral locked in the core for the options sold.
     pub collateral: i128,
-    /// Premium kept by the vault after RFQ and performance fees.
+    /// Premium buyers paid (before the performance fee).
+    pub proceeds: i128,
+    /// Premium kept by the vault after the performance fee.
     pub premium: i128,
+    /// Auction start and floor rates: 7-decimal fractions of collateral per option.
+    pub start_rate: i128,
+    pub floor_rate: i128,
+    /// When the current price path began (the start, or the last re-price).
+    pub auction_start: u64,
+    /// Oracle spot the current price path was set at.
+    pub spot_ref: i128,
     pub started_at: u64,
+    /// Shareholder assets when the round started (for the opening share price).
+    pub assets_at_start: i128,
+}
+
+/// Why the auction is or is not selling right now.
+#[contracttype]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Guard {
+    /// Buys go through.
+    Open = 0,
+    /// Spot moved too far since the price was set: anyone may `reprice`.
+    SpotMoved = 1,
+    /// The strike is no longer far enough out of the money.
+    NotOtm = 2,
+    /// Past the sale cutoff.
+    Closed = 3,
+    /// Everything is sold.
+    SoldOut = 4,
+    /// The oracle price is stale.
+    Stale = 5,
+}
+
+/// The live auction, priced at the current ledger time.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Auction {
+    /// Price per option, in the vault asset.
+    pub price: i128,
+    /// Options still for sale.
+    pub remaining: i128,
+    /// Smallest buy accepted (unless it takes `remaining`).
+    pub min_fill: i128,
+    pub guard: Guard,
+    /// Oracle spot now (0 when stale).
+    pub spot: i128,
 }
 
 /// Outcome of a finished round, kept for the APR history.
@@ -54,7 +116,12 @@ pub struct EpochResult {
     pub settlement_price: i128,
     pub started_at: u64,
     pub expiry: u64,
+    /// Options offered and sold.
+    pub size: i128,
+    pub sold: i128,
     pub collateral: i128,
+    /// Premium buyers paid, and what the vault kept after the performance fee.
+    pub proceeds: i128,
     pub premium: i128,
     /// Collateral paid to option holders.
     pub loss: i128,
@@ -92,7 +159,6 @@ pub struct WithdrawRequest {
 pub struct VaultInfo {
     pub config: VaultConfig,
     pub params: VaultParams,
-    pub keeper: Address,
     pub epoch: u32,
     pub total_assets: i128,
     pub total_shares: i128,

@@ -1,67 +1,77 @@
-//! On-chain risk guards for a round. The keeper chooses; these bound the choice.
+//! On-chain guards. Anyone may start, buy from or re-price a round; these
+//! bound what they can do.
 use kairos_shared::{
-    math::BPS,
-    types::{Leg, OptionKind, Quote, Series},
+    math::{BPS, DAY_SECS},
+    types::{OptionKind, Series},
 };
-use soroban_sdk::{panic_with_error, Address, Env};
+use soroban_sdk::{panic_with_error, Env};
 
 use crate::{
     errors::Error,
     types::{VaultConfig, VaultParams},
 };
 
-/// Series must match the vault, expire within the window and be OTM enough.
+/// Longest auction the admin may configure.
+pub const MAX_AUCTION_SECS: u64 = DAY_SECS;
+/// Widest spot-move guard the admin may configure (bps).
+pub const MAX_SPOT_MOVE_BPS: u32 = 2_000;
+
+/// Whether `strike` is at least `otm_bps` out of the money at `spot`.
+pub fn is_otm(kind: OptionKind, strike: i128, spot: i128, otm_bps: u32) -> bool {
+    let otm = otm_bps as i128;
+    match kind {
+        // strike >= spot * (1 + otm)
+        OptionKind::Call => strike * BPS >= spot * (BPS + otm),
+        // strike <= spot * (1 - otm)
+        _ => strike * BPS <= spot * (BPS - otm),
+    }
+}
+
+/// Whether `strike` is at most `otm_bps` out of the money at `spot`.
+fn within(kind: OptionKind, strike: i128, spot: i128, otm_bps: u32) -> bool {
+    let otm = otm_bps as i128;
+    match kind {
+        OptionKind::Call => strike * BPS <= spot * (BPS + otm),
+        _ => strike * BPS >= spot * (BPS - otm),
+    }
+}
+
+/// Whether spot is still within `max_move_bps` of `spot_ref`.
+pub fn spot_unmoved(spot: i128, spot_ref: i128, max_move_bps: u32) -> bool {
+    (spot - spot_ref).abs() * BPS <= spot_ref * max_move_bps as i128
+}
+
+/// A round's series: it must match the vault, sit inside the OTM band and
+/// leave room for the whole auction before the sale cutoff.
 pub fn check_series(env: &Env, cfg: &VaultConfig, p: &VaultParams, s: &Series, spot: i128) {
     if s.underlying != cfg.underlying || s.kind != cfg.kind || s.collateral_token != cfg.asset {
         panic_with_error!(env, Error::WrongSeries);
     }
-    let now = env.ledger().timestamp();
-    let tte = s.expiry.saturating_sub(now);
-    if tte < p.min_expiry_secs || tte > p.max_expiry_secs {
+    let tte = s.expiry.saturating_sub(env.ledger().timestamp());
+    if tte < p.min_expiry_secs + p.auction_secs || tte > p.max_expiry_secs {
         panic_with_error!(env, Error::ExpiryOutOfRange);
     }
-    let otm = p.min_otm_bps as i128;
-    let ok = match cfg.kind {
-        // strike >= spot * (1 + otm)
-        OptionKind::Call => s.strike * BPS >= spot * (BPS + otm),
-        // strike <= spot * (1 - otm)
-        _ => s.strike * BPS <= spot * (BPS - otm),
-    };
-    if !ok {
+    if !is_otm(cfg.kind, s.strike, spot, p.min_otm_bps) || !within(cfg.kind, s.strike, spot, p.max_otm_bps) {
         panic_with_error!(env, Error::NotOutOfTheMoney);
     }
 }
 
-/// The quote must buy exactly the round's options from the vault, pay the
-/// premium in the vault's asset, and pay at least the minimum.
-/// Returns the gross premium.
-#[allow(clippy::too_many_arguments)]
-pub fn check_quote(
-    env: &Env,
-    cfg: &VaultConfig,
-    p: &VaultParams,
-    q: &Quote,
-    vault: &Address,
-    series_id: u32,
-    amount: i128,
-    collateral: i128,
-) -> i128 {
-    let expected = Leg { series_id, amount, taker_buys: false, open: true };
-    let single_leg = q.legs.len() == 1 && q.legs.get(0) == Some(expected);
-    let taker_ok = q.taker.as_ref().is_none_or(|t| t == vault);
-    if !single_leg || !taker_ok || q.premium_token != cfg.asset || q.premium >= 0 {
-        panic_with_error!(env, Error::InvalidQuote);
-    }
-    let gross = -q.premium;
-    if gross * BPS < collateral * p.min_premium_bps as i128 {
-        panic_with_error!(env, Error::PremiumTooLow);
-    }
-    gross
-}
-
 pub fn check_params(env: &Env, kind: OptionKind, p: &VaultParams) {
     let valid_kind = matches!(kind, OptionKind::Call | OptionKind::Put);
-    if !valid_kind || p.min_otm_bps >= BPS as u32 || p.min_expiry_secs > p.max_expiry_secs || p.deposit_cap <= 0 {
+    let valid = valid_kind
+        && p.min_otm_bps < p.max_otm_bps
+        && (p.max_otm_bps as i128) < BPS
+        && p.min_expiry_secs <= p.max_expiry_secs
+        && p.floor_premium_bps > 0
+        && p.floor_premium_bps <= p.start_premium_bps
+        && (p.start_premium_bps as i128) <= BPS
+        && p.auction_secs > 0
+        && p.auction_secs <= MAX_AUCTION_SECS
+        && p.max_spot_move_bps > 0
+        && p.max_spot_move_bps <= MAX_SPOT_MOVE_BPS
+        && (p.min_fill_bps as i128) <= BPS
+        && p.deposit_cap > 0;
+    if !valid {
         panic_with_error!(env, Error::InvalidParams);
     }
 }
