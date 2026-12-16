@@ -1,0 +1,96 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "friendbotUrl": "https://friendbot.stellar.org",
+  "relayUrl": "http://localhost:8791",
+  "contracts": {
+    "core": "CDHZGCFKDV3WWVFQJI5XR6VHBHQRQUET74EHKT2ZKM5HZ2NSKCLGHRYF",
+    "orderbook": "CB653ITINVIHGB7CE65TGBAOMULLNFJP6P34QBLASJL4KQDPEGMEDNDO",
+    "rfq": "CCV7EZ6K3IRTGQC4NCSO2ZYQI2VEXJU7RHQKCOZW6Y7N3P4OW2UCUDFO"
+  },
+  "oracle": {
+    "kind": "reflector",
+    "address": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
+  },
+  "assets": {
+    "USDC": {
+      "code": "USDC",
+      "contract": "CB4SZLK5NYTS473632UFUR3XJ3BPARU74CIDVJATACNYDQBK3IFO34VT",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    },
+    "BTC": {
+      "code": "BTC",
+      "contract": "CB2QPGQ5JPCUEFFNMV3BOB3YVFU4MXVDI6XDW2WIKG2R7YF7YJGJMLRA",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    },
+    "ETH": {
+      "code": "ETH",
+      "contract": "CBKDMAR2PUH77XJEWUUUWSK7T3Y7IMWK5M4GWBUMTATKKLR7ARSWIXYI",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    },
+    "XLM": {
+      "code": "XLM",
+      "contract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "decimals": 7,
+      "native": true
+    },
+    "SOL": {
+      "code": "SOL",
+      "contract": "CBFVPJCIKSJ6WNREE6L62S5F35NBKDMOQM4OEXDX2QTZHYWH5SF6GBXM",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    },
+    "XRP": {
+      "code": "XRP",
+      "contract": "CBSLLTFJQXBAPUTTEXITZVHOXSYJYOOHPKVJXIYXDA7BG2JO4OVD62ZM",
+      "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA",
+      "decimals": 7
+    }
+  },
+  "underlyings": [
+    "XLM",
+    "BTC",
+    "ETH",
+    "SOL",
+    "XRP"
+  ],
+  "vaults": [
+    {
+      "id": "CAKIRT3KOTC64TW4QZSIBJJQCCOQUYRZQZQOLHOXPOZRCRYZ75FKJIYZ",
+      "name": "XLM Covered Call",
+      "underlying": "XLM",
+      "strategy": "call",
+      "asset": "XLM"
+    },
+    {
+      "id": "CB366C4LNDXG5ZJCHJJKJTTEBJKMHK3BKGKKCWHAPFPKHCRDJGIHR2ZY",
+      "name": "ETH Covered Call",
+      "underlying": "ETH",
+      "strategy": "call",
+      "asset": "ETH"
+    },
+    {
+      "id": "CCPP2RSTVXIJZUBOGJ5FCSHVEOQSV5VHL7E453UX6C3NSCHCQ3VFOC7M",
+      "name": "BTC Cash-Secured Put",
+      "underlying": "BTC",
+      "strategy": "put",
+      "asset": "USDC"
+    }
+  ],
+  "accounts": {
+    "admin": "GC2QJSIA32IJRQS4LP2AYGZNY4K6IUDVLFOSVOPGQVGZ7CWOUCDS4GZQ",
+    "keeper": "GCU6ONOKE35YTF4P5PPJZGHGK54STGFZPYCKLLOLMABU76UGO6T3USSH",
+    "maker": "GC6IF33RVAUXNY6BYVVR53KHAHPH4O2BW2AAJGHONWJTQT6CXJTICH6F",
+    "issuer": "GDKV4AYF737FNWWBOLHCXR4D72P6YKIKUZQYJHMI5JNAJ7ETP5MC2QIA"
+  },
+  "retired": {
+    "orderbook": [
+      "CDBBRFZSQ4NCUVMORKUUAF6KUWSTELAWLBCQDFB2FJTPAJY7LZARVXCZ"
+    ]
+  },
+  "faucetUrl": "http://localhost:8790"
+}

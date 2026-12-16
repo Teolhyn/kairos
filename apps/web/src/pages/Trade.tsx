@@ -657,7 +657,7 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
         <Hint className={venue === "vault" && vault.problem && qty > 0 ? "text-down" : undefined}>
           {venue === "vault"
             ? (qty > 0 && vault.problem) ||
-              `The vault writes these against its own ${auction?.asset} and sells them in a falling-price auction; you pay the price when your transaction lands, in ${auction?.asset}. Your max price is 1% above the current one.`
+              `The vault writes these against its own ${auction?.asset} and sells them in a falling-price auction; you pay the price when your transaction lands, in ${auction?.asset}. You pay exactly the price shown, fixed when you sign.`
             : venue === "book"
             ? long
               ? "Escrows USDC at your limit. Whatever matches fills now; the rest rests as an order you can cancel from Portfolio. Resting orders must be worth at least 0.1 USDC."

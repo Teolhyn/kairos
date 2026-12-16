@@ -5,7 +5,7 @@ Vaults sell each round in an on-chain Dutch auction, and every step of a round i
 | Step | Call | When |
 |---|---|---|
 | Start a round | `start_round(caller, series_id)` | The vault is idle and holds assets. The series must pass the vault's guards. |
-| Buy | `buy(buyer, amount, max_price)` | The auction is selling. |
+| Buy | `buy(buyer, amount, price)` | The auction is selling. The buyer pays exactly `price` per option, which must be at least the auction's price when the transaction lands. |
 | Re-price | `reprice()` | Spot moved past the guard while the strike is still out of the money. |
 | Settle | `settle_round()` | After expiry, once the oracle has the expiry price. |
 

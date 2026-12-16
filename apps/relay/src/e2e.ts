@@ -132,8 +132,8 @@ async function buyFromAuction(vaultId: string) {
   const round0 = (await reader.vaultRound(vaultId))!;
   const long0 = BigInt(await reader.read(reader.core.long_balance({ series_id: round0.series_id, holder: me }), "core"));
   const feeBefore = await treasury(XLM);
-  const maxPrice = (BigInt(a.price) * 101n) / 100n;
-  const cost = BigInt(await alice.vaultBuy(vaultId, amount, maxPrice));
+  // The simulated price; it only falls before the transaction lands.
+  const cost = BigInt(await alice.vaultBuy(vaultId, amount, BigInt(a.price)));
   const fees = await reader.fees();
   const expected = feeOf(cost, Number(fees.taker_bps)) + feeOf(cost, Number(fees.vault_performance_bps));
   const long1 = BigInt(await reader.read(reader.core.long_balance({ series_id: round0.series_id, holder: me }), "core"));

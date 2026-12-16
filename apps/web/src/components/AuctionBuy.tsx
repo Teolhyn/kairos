@@ -16,6 +16,13 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const TAKER_BPS = 30;
+/**
+ * The offer is the auction's price this many seconds ago. The price only
+ * falls, so the offer is still at least the auction's price when the
+ * transaction lands, even with some clock skew; the buyer overpays by at
+ * most this much of the decay.
+ */
+const LEAD_SECS = 20;
 const n7 = (v: bigint) => Number(v) / 1e7;
 const units = (s: string) => {
   try {
@@ -26,19 +33,19 @@ const units = (s: string) => {
 };
 
 /** Live cost of buying `size` options from `a`, with the checks the vault will make. */
-export function useAuctionBuy(a: AuctionView | undefined, size: string, slipBps = 100) {
+export function useAuctionBuy(a: AuctionView | undefined, size: string) {
   const { client, act, balances, wallet } = useStore();
   // Ticks only while an auction is in view.
   const now = useNow(a ? 1000 : 60_000);
   const [busy, setBusy] = useState(false);
-  const price = a ? priceAt(a, now) : 0n;
+  // The exact price per option the buyer offers and pays.
+  const price = a ? priceAt(a, Math.max(a.auctionStart, now - LEAD_SECS)) : 0n;
   const amount = units(size);
   const cost = a && amount > 0n ? premiumOf(price, amount, "up") : 0n;
   const fee = feeOf(cost, TAKER_BPS);
   const remaining = a ? BigInt(a.remaining) : 0n;
   const minFill = a ? BigInt(a.minFill) : 0n;
   const held = a ? (balances[a.asset] ?? 0n) : 0n;
-  const maxPrice = (price * BigInt(10_000 + slipBps) + 9_999n) / 10_000n;
   const problem = !a
     ? "No auction"
     : a.guard !== "open"
@@ -57,20 +64,19 @@ export function useAuctionBuy(a: AuctionView | undefined, size: string, slipBps 
     setBusy(true);
     await act(
       `Buy ${fromUnits(amount, 4)} from ${a.vaultName}`,
-      () => client.vaultBuy(a.vaultId, amount, maxPrice),
+      () => client.vaultBuy(a.vaultId, amount, price),
       () => "Bought. The options are in your portfolio.",
     );
     setBusy(false);
   };
-  return { price, amount, cost, fee, total: cost + fee, remaining, minFill, maxPrice, problem, busy, buy };
+  return { price, amount, cost, fee, total: cost + fee, remaining, minFill, problem, busy, buy };
 }
 
 /** The Vaults page's buy form. */
 export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: SeriesView; spot: number }) {
   const { wallet } = useStore();
   const [size, setSize] = useState("");
-  const [slip, setSlip] = useState("1");
-  const b = useAuctionBuy(a, size, Math.round((Number(slip) || 0) * 100));
+  const b = useAuctionBuy(a, size);
   const kind = a.strategy === "call" ? "calls" : "puts";
   const qty = n7(b.amount);
   const priceUsd = usdOf(a, n7(b.price), spot);
@@ -101,16 +107,6 @@ export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: S
           {b.cost ? `${fromUnits(b.total, 4)} ${a.asset}` : "—"}
         </KV>
       </div>
-      <details className="group text-xs text-muted-foreground">
-        <summary className="cursor-pointer select-none hover:text-foreground">Advanced</summary>
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <span>Max price: {fromUnits(b.maxPrice, 6)} {a.asset}</span>
-          <label className="flex items-center gap-1.5">
-            +<Input className="num h-7 w-14 text-xs" inputMode="decimal" value={slip} onChange={(e) => setSlip(e.target.value)} />%
-          </label>
-        </div>
-        <p className="mt-1.5">The fill fails rather than pay more than this, e.g. if the auction restarts while you sign.</p>
-      </details>
       {series && qty > 0 && (
         <div className="bg-grid rounded-md border border-rule px-2 pt-1">
           <PayoffChart
@@ -135,8 +131,9 @@ export function AuctionBuyForm({ a, series, spot }: { a: AuctionView; series?: S
       </Button>
       {b.problem && b.amount > 0n ? <Hint className="text-down">{b.problem}</Hint> : (
         <Hint>
-          Written against the vault's {a.asset} and minted to you. You pay the price at the moment your transaction lands, which only
-          falls, plus the 0.30% taker fee.
+          Written against the vault's {a.asset} and minted to you. You pay exactly this price, fixed when you sign (the auction's price
+          {" "}{LEAD_SECS}s ago, so it is still valid when your transaction lands), plus the 0.30% taker fee. If the auction restarts
+          higher meanwhile, the buy fails and costs nothing.
         </Hint>
       )}
     </div>

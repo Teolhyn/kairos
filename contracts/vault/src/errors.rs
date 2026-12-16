@@ -20,8 +20,8 @@ pub enum Error {
     ExpiryOutOfRange = 7,
     /// Strike is not far enough out of the money.
     NotOutOfTheMoney = 8,
-    /// Price per option is above the buyer's maximum.
-    PriceAboveMax = 9,
+    /// The offered price per option is below the auction's price now.
+    PriceBelowAuction = 9,
     /// Spot moved too far since the auction priced: `reprice` first.
     SpotMoved = 10,
     /// Deposit would exceed the cap.

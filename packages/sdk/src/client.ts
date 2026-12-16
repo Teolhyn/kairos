@@ -284,9 +284,12 @@ export class KairosClient {
     return this.send(this.vault(id).start_round({ caller: this.me(), series_id: seriesId }), "vault");
   }
 
-  /** Buys `amount` options from the vault's auction at no more than `maxPrice` per option. */
-  vaultBuy(id: string, amount: bigint, maxPrice: bigint) {
-    return this.send(this.vault(id).buy({ buyer: this.me(), amount, max_price: maxPrice }), "vault");
+  /**
+   * Buys `amount` options from the vault's auction, paying exactly `price`
+   * per option (it must be at least the auction's price when it lands).
+   */
+  vaultBuy(id: string, amount: bigint, price: bigint) {
+    return this.send(this.vault(id).buy({ buyer: this.me(), amount, price }), "vault");
   }
 
   /** Restarts a paused auction at today's spot (only after spot moved past the guard). */

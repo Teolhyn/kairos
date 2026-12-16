@@ -226,11 +226,13 @@ impl OptionVault {
         round
     }
 
-    /// Buys `amount` of the round's options at the current auction price, if
-    /// it is at most `max_price` per option. The buyer pays the price plus
-    /// the taker fee; the options are written against the vault's assets and
-    /// minted to the buyer. Returns what the buyer paid the vault.
-    pub fn buy(env: Env, buyer: Address, amount: i128, max_price: i128) -> i128 {
+    /// Buys `amount` of the round's options at `price` per option, which must
+    /// be at least the auction's price now. The buyer pays exactly
+    /// `price * amount` plus the taker fee, so what it authorizes cannot
+    /// drift while the transaction lands (the auction price only falls,
+    /// except on `reprice`). The options are written against the vault's
+    /// assets and minted to the buyer. Returns what the buyer paid the vault.
+    pub fn buy(env: Env, buyer: Address, amount: i128, price: i128) -> i128 {
         buyer.require_auth();
         require_positive(&env, amount);
         let mut round = storage::round(&env).unwrap_or_else(|| panic_with_error!(&env, Error::NoRound));
@@ -253,9 +255,8 @@ impl OptionVault {
             Guard::SoldOut | Guard::Stale => panic_with_error!(&env, Error::NothingToSell),
         }
         let now = env.ledger().timestamp();
-        let price = auction::price(&env, &cfg, &params, &round, now);
-        if price > max_price {
-            panic_with_error!(&env, Error::PriceAboveMax);
+        if price < auction::price(&env, &cfg, &params, &round, now) {
+            panic_with_error!(&env, Error::PriceBelowAuction);
         }
         let cost = math::premium(price, amount, Rounding::Up).unwrap_or_else(|| overflow(&env));
         let fees = core.fees();

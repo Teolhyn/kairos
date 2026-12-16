@@ -33,7 +33,7 @@ Contracts call each other through these interfaces, not by importing each other'
   - USDC for bids;
   - longs for asks, which it holds as a core position.
 - **RFQ** never holds funds between transactions. `execute(quote, taker)` requires `maker.require_auth_for_args((quote,))` and `taker.require_auth()`. Both signatures cover the same invocation, and the `(maker, id)` nonce makes each quote single-use.
-- **Vaults** sell each round in an on-chain Dutch auction. `buy` takes the buyer's payment and fee (in the buyer's auth tree), then calls `core.write(vault, …, buyer)` directly. The vault is the direct invoker of `write`, so that auth is implicit; it pre-authorizes only the nested collateral transfer with `authorize_as_current_contract`. Collateral is locked only as options sell.
+- **Vaults** sell each round in an on-chain Dutch auction. `buy` takes the buyer's payment and fee (in the buyer's auth tree), then calls `core.write(vault, …, buyer)` directly. The vault is the direct invoker of `write`, so that auth is implicit; it pre-authorizes only the nested collateral transfer with `authorize_as_current_contract`. Collateral is locked only as options sell. The buyer names the exact price per option it pays (at least the auction's price when the transaction lands), so the token transfers it authorizes during simulation match execution even though the price keeps falling.
 
   Starting a round checks the series (kind, collateral, OTM band, expiry window). Every fill checks the strike is still out of the money, the oracle is fresh and spot has not moved past the guard; `reprice` restarts the price path once it has.
 

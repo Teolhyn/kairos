@@ -60,7 +60,7 @@ pub struct Sold {
     pub buyer: Address,
     pub series_id: u32,
     pub amount: i128,
-    /// Price per option, in the vault asset.
+    /// Price per option the buyer paid, in the vault asset (at least the auction's).
     pub price: i128,
     /// What the buyer paid the vault (`price * amount`).
     pub cost: i128,

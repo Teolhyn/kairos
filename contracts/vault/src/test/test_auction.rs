@@ -104,12 +104,24 @@ fn fill_size_and_price_limits() {
     assert_eq!(f.vault.try_buy(&buyer, &(99 * ONE), &price), err(Error::FillTooSmall));
     // More than is left.
     assert_eq!(f.vault.try_buy(&buyer, &(10_001 * ONE), &price), err(Error::NothingToSell));
-    // The price is above what the buyer accepts.
-    assert_eq!(f.vault.try_buy(&buyer, &(100 * ONE), &(price - 1)), err(Error::PriceAboveMax));
+    // An offer below the auction's price.
+    assert_eq!(f.vault.try_buy(&buyer, &(100 * ONE), &(price - 1)), err(Error::PriceBelowAuction));
     f.vault.buy(&buyer, &(9_950 * ONE), &price);
     // What is left may be taken even though it is under the minimum fill.
     f.vault.buy(&buyer, &(50 * ONE), &price);
     assert_eq!(f.vault.round().unwrap().sold, 10_000 * ONE);
+}
+
+#[test]
+fn buyer_pays_exactly_its_offer() {
+    let f = live();
+    // The offer was made at the start; the price has fallen since.
+    let offer = f.vault.auction().unwrap().price;
+    f.warp(T0 + 900, ONE / 4);
+    assert!(f.vault.auction().unwrap().price < offer);
+    let buyer = f.depositor(1_000 * ONE);
+    let cost = f.vault.buy(&buyer, &(100 * ONE), &offer);
+    assert_eq!(cost, math::premium(offer, 100 * ONE, Rounding::Up).unwrap());
 }
 
 #[test]
