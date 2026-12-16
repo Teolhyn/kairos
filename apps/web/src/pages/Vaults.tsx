@@ -1,6 +1,8 @@
-import { fromUnits, toUnits, type UserPosition } from "@kairos/sdk";
+import { OptionKind, fromUnits, pickSeries, toUnits, type UserPosition } from "@kairos/sdk";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { AuctionBuyForm } from "@/components/AuctionBuy";
+import { AuctionChart } from "@/components/AuctionChart";
 import { Field, Hint, KV, PageHeader, Panel, Segmented, Stat } from "@/components/kit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countdown, expiryLabel, nf, pct, px } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { relay, type VaultRow } from "@/lib/relay";
+import { fmtDuration, guardNote, priceAt, soldShare, usdOf } from "@/lib/auction";
+import { relay, type AuctionView, type VaultRow } from "@/lib/relay";
 import { bal, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -44,8 +47,9 @@ export default function Vaults() {
   return (
     <>
       <PageHeader title="Vaults">
-        Each vault writes out-of-the-money options against its deposits every round and sells them to market makers over RFQ.
-        The premium is the yield. Deposits and withdrawals made during a live round are queued until the round settles.{" "}
+        Each vault writes out-of-the-money options against its deposits and sells them in an on-chain auction every round. The
+        price starts high and falls to a floor; anyone can buy. The premium is the yield. Deposits and withdrawals made during a
+        live round are queued until the round settles.{" "}
         <Link to="/docs/yield" className="text-foreground underline underline-offset-4">
           How the yield works
         </Link>
@@ -59,12 +63,32 @@ export default function Vaults() {
   );
 }
 
+/** The price ticking every second, without re-rendering the card. */
+function LivePrice({ a, spot }: { a: AuctionView; spot: number }) {
+  const now = useNow(1000);
+  const p = n7(priceAt(a, now));
+  const floor = n7(priceAt(a, a.auctionStart + a.auctionSecs));
+  return (
+    <span className="num">
+      {p.toFixed(6)} {a.asset}
+      {a.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(usdOf(a, p, spot))}</span>}
+      <span className="text-muted-foreground"> · {floor ? (p / floor).toFixed(1) : "–"}× floor</span>
+    </span>
+  );
+}
+
+function FloorIn({ a }: { a: AuctionView }) {
+  const now = useNow(1000);
+  const left = a.auctionStart + a.auctionSecs - now;
+  return <span className="num">{left > 0 ? fmtDuration(left) : "At floor"}</span>;
+}
+
 function VaultCard({ v }: { v: VaultRow }) {
   const { wallet, client, act, balances, snapshot, tick } = useStore();
   const now = useNow(10_000);
   const [pos, setPos] = useState<UserPosition>();
   const [amount, setAmount] = useState("");
-  const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
+  const [mode, setMode] = useState<"deposit" | "withdraw" | "buy">("deposit");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -76,16 +100,35 @@ function VaultCard({ v }: { v: VaultRow }) {
   const usd = v.asset === "USDC" ? 1 : snapshot?.spots[v.asset] ?? 0;
   const tvl = n7(v.info.total_assets);
   const apr = realizedApr(v);
-  const round = v.info.round_active ? v.round : undefined;
+  const round = v.info.round_active ? v.round ?? undefined : undefined;
+  const auction = round ? v.auction ?? undefined : undefined;
+  const selling = auction?.guard === "open";
+  const series = round ? snapshot?.series.find((s) => s.id === round.series_id) : undefined;
+  const p = v.info.params;
+  const cutoff = Number(p.min_expiry_secs);
+  const canSettle = !!round && now >= Number(round.expiry) + 90;
+  const kind = v.strategy === "call" ? OptionKind.Call : OptionKind.Put;
+  const nextSeries =
+    !round && tvl > 0 && snapshot && spot
+      ? pickSeries(
+          snapshot.series.map((s) => ({ ...s, strike: toUnits(s.strike.toFixed(7)), strike2: toUnits(s.strike2.toFixed(7)) })),
+          v.underlying,
+          kind,
+          spot,
+          { minOtmBps: p.min_otm_bps, maxOtmBps: p.max_otm_bps, minTte: cutoff + Number(p.auction_secs), maxTte: Number(p.max_expiry_secs) },
+          now,
+        )
+      : undefined;
   const lastRounds = [...v.history].reverse().slice(-24);
   const maxP = Math.max(1e-9, ...lastRounds.map((h) => Math.abs(n7(h.premium) - n7(h.loss))));
   const maxIn = mode === "deposit" ? bal(balances, v.asset, 7).replace(/,/g, "") : fromUnits(BigInt(pos?.shares ?? 0n));
+  const m = mode === "buy" && !auction ? "deposit" : mode;
 
   const submit = async () => {
     const units = toUnits(amount || "0");
     if (units <= 0n) return;
     setBusy(true);
-    if (mode === "deposit") {
+    if (m === "deposit") {
       await act(`Deposit ${amount} ${v.asset}`, () => client.vaultDeposit(v.id, units), () => (round ? "Deposit queued for the next round" : "Deposited"));
     } else {
       await act(`Withdraw ${amount} shares`, () => client.vaultWithdraw(v.id, units), () => (round ? "Withdrawal queued until the round settles" : "Withdrawn"));
@@ -94,20 +137,31 @@ function VaultCard({ v }: { v: VaultRow }) {
     setAmount("");
   };
 
+  const status = !round
+    ? "Idle"
+    : auction?.guard === "sold_out"
+      ? `Round ${round.index} live · sold out`
+      : `Auction live · ${pct(auction ? soldShare(auction) : 0, 0)} sold`;
+  const note = auction ? guardNote(auction, spot, fmtDuration(cutoff)) : undefined;
+  const anyone = <span className="text-muted-foreground">Anyone can do this; the vault bot usually does it first.</span>;
+
   return (
     <Panel className="lg:grid lg:grid-cols-[1fr_1.3fr_1fr] lg:divide-x" bodyClassName="contents">
       {/* Strategy */}
-      <div className="space-y-3 border-b p-4 sm:p-5 lg:border-b-0">
+      <div className="space-y-3 border-b p-4 sm:p-5 lg:border-b-0" id={v.id}>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{v.strategy === "call" ? "Covered call" : "Cash-secured put"}</Badge>
           <Badge variant="secondary">{v.asset}</Badge>
-          {round ? <Badge variant="outline" className="gap-1.5"><span className="size-1.5 rounded-full bg-up" />Round {round.index} live</Badge> : <Badge variant="outline">Idle</Badge>}
         </div>
         <h2 className="text-2xl font-medium tracking-[-0.03em]">{v.name}</h2>
+        <div className="flex items-center gap-1.5 text-sm">
+          {round && <span className="size-1.5 rounded-full bg-up" />}
+          <span className={round ? "text-foreground" : "text-muted-foreground"}>{status}</span>
+        </div>
         <Hint>
           {v.strategy === "call"
-            ? `Holds ${v.asset} and sells calls at least ${v.info.params.min_otm_bps / 100}% above spot. It earns premium in ${v.asset} and gives up any rally beyond the strike.`
-            : `Holds USDC and sells ${v.underlying} puts at least ${v.info.params.min_otm_bps / 100}% below spot. It earns premium in USDC and buys ${v.underlying} at the strike if the price falls below it.`}
+            ? `Holds ${v.asset} and auctions calls ${p.min_otm_bps / 100}–${p.max_otm_bps / 100}% above spot. It earns premium in ${v.asset} and gives up any rally beyond the strike.`
+            : `Holds USDC and auctions ${v.underlying} puts ${p.min_otm_bps / 100}–${p.max_otm_bps / 100}% below spot. It earns premium in USDC and buys ${v.underlying} at the strike if the price falls below it.`}
         </Hint>
         <div>
           <div className={cn("num text-5xl font-medium tracking-[-0.05em]", apr !== undefined ? "text-up" : "text-faint")}>{apr !== undefined ? pct(apr) : "–"}</div>
@@ -123,23 +177,41 @@ function VaultCard({ v }: { v: VaultRow }) {
           <Stat label="Share price">{n7(v.info.pps).toFixed(4)}</Stat>
           <Stat label="Queued">{nf(n7(v.info.pending_deposits), 2)}</Stat>
         </div>
-        {round ? (
-          <div className="rounded-md border border-rule px-3 py-1">
-            <KV label={`Round #${round.index}`}>
-              {v.underlying} {px(n7(round.strike))} {v.strategy === "call" ? "call" : "put"}, {expiryLabel(Number(round.expiry))}
-            </KV>
-            <KV label="Options sold">{nf(n7(round.amount), 2)}</KV>
-            <KV label="Premium kept">
-              <span className="text-up">
-                +{nf(n7(round.premium), 4)} {v.asset}
-              </span>
-            </KV>
-            <KV label="Strike from spot, settles in">
-              {spot ? pct(n7(round.strike) / spot - 1) : "—"}, {countdown(Number(round.expiry), now)}
-            </KV>
+        {round && auction ? (
+          <div>
+            <div className="bg-grid rounded-md border border-rule px-2 pt-2">
+              <AuctionChart a={auction} sales={v.sales} digits={6} />
+            </div>
+            <div className="mt-2">
+              <KV label={`Round #${round.index}`}>
+                {v.underlying} {px(n7(round.strike))} {v.strategy === "call" ? "call" : "put"}, {expiryLabel(Number(round.expiry))}
+              </KV>
+              <KV label="Price now">
+                <LivePrice a={auction} spot={spot} />
+              </KV>
+              <KV label="Sold">
+                <span className="num">
+                  {nf(n7(round.sold), 2)} / {nf(n7(round.size), 2)}
+                </span>
+              </KV>
+              <div className="my-1 h-px bg-rule">
+                <div className="h-px bg-up" style={{ width: `${soldShare(auction) * 100}%` }} />
+              </div>
+              <KV label="Premium earned">
+                <span className="text-up">
+                  +{nf(n7(round.premium), 4)} {v.asset}
+                </span>
+              </KV>
+              <KV label="Floor in">
+                <FloorIn a={auction} />
+              </KV>
+              <KV label="Strike from spot, settles in">
+                {spot ? pct(n7(round.strike) / spot - 1) : "—"}, {countdown(Number(round.expiry), now)}
+              </KV>
+            </div>
           </div>
         ) : (
-          <p className="rounded-md border border-dashed px-3 py-2.5 text-sm text-muted-foreground">Idle between rounds: deposits and withdrawals are instant.</p>
+          <p className="border-t border-dashed pt-3 text-sm text-muted-foreground">Idle between rounds: deposits and withdrawals are instant.</p>
         )}
         <div>
           <div className="label mb-2">Net premium per round</div>
@@ -149,12 +221,14 @@ function VaultCard({ v }: { v: VaultRow }) {
             ) : (
               lastRounds.map((h) => {
                 const net = n7(h.premium) - n7(h.loss);
+                const sold = Number(h.size) > 0 ? Number(h.sold) / Number(h.size) : 0;
+                const avg = Number(h.sold) > 0 ? Number(h.proceeds) / Number(h.sold) : 0;
                 return (
                   <i
                     key={h.index}
                     className={cn("w-2.5 rounded-sm", net < 0 ? "bg-down" : "bg-up")}
                     style={{ height: `${Math.max(10, (Math.abs(net) / maxP) * 100)}%` }}
-                    title={`#${h.index}: premium ${n7(h.premium).toFixed(4)}, paid out ${n7(h.loss).toFixed(4)}`}
+                    title={`#${h.index}: sold ${pct(sold, 0)} at avg ${avg.toFixed(6)}, premium ${n7(h.premium).toFixed(4)}, paid out ${n7(h.loss).toFixed(4)}`}
                   />
                 );
               })
@@ -163,29 +237,72 @@ function VaultCard({ v }: { v: VaultRow }) {
         </div>
       </div>
 
-      {/* Deposit / withdraw */}
+      {/* Deposit / withdraw / buy */}
       <div className="space-y-3 p-4 sm:p-5">
         <Segmented
-          value={mode}
-          onChange={(m) => (setMode(m), setAmount(""))}
+          value={m}
+          onChange={(x) => (setMode(x), setAmount(""))}
           options={[
             { value: "deposit", label: "Deposit" },
             { value: "withdraw", label: "Withdraw" },
+            ...(auction ? [{ value: "buy" as const, label: "Buy options" }] : []),
           ]}
         />
-        <Field
-          label={mode === "deposit" ? v.asset : "Shares"}
-          hint={
-            <button className="underline-offset-2 hover:underline" onClick={() => setAmount(maxIn)}>
-              max {mode === "deposit" ? bal(balances, v.asset, 2) : fromUnits(BigInt(pos?.shares ?? 0n), 4)}
-            </button>
-          }
-        >
-          <Input className="num" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </Field>
-        <Button className="w-full" size="lg" disabled={!wallet || busy || !(Number(amount) > 0)} onClick={submit}>
-          {!wallet ? "Connect a wallet" : mode === "deposit" ? (round ? "Queue deposit" : "Deposit") : round ? "Queue withdrawal" : "Withdraw"}
-        </Button>
+        {m === "buy" && auction ? (
+          selling ? (
+            <AuctionBuyForm a={auction} series={series} spot={spot} />
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm">{note}</p>
+              {auction.guard === "spot_moved" && (
+                <>
+                  <Button variant="outline" className="w-full" disabled={!wallet} onClick={() => act("Re-price auction", () => client.vaultReprice(v.id))}>
+                    Re-price auction
+                  </Button>
+                  <Hint>{anyone}</Hint>
+                </>
+              )}
+            </div>
+          )
+        ) : (
+          <>
+            <Field
+              label={m === "deposit" ? v.asset : "Shares"}
+              hint={
+                <button className="underline-offset-2 hover:underline" onClick={() => setAmount(maxIn)}>
+                  max {m === "deposit" ? bal(balances, v.asset, 2) : fromUnits(BigInt(pos?.shares ?? 0n), 4)}
+                </button>
+              }
+            >
+              <Input className="num" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+            <Button className="w-full" size="lg" disabled={!wallet || busy || !(Number(amount) > 0)} onClick={submit}>
+              {!wallet ? "Connect a wallet" : m === "deposit" ? (round ? "Queue deposit" : "Deposit") : round ? "Queue withdrawal" : "Withdraw"}
+            </Button>
+          </>
+        )}
+
+        {/* Steps anyone can take when the bot has not. */}
+        {nextSeries && (
+          <div className="space-y-1.5 border-t pt-3">
+            <p className="text-sm">
+              No round live. Next: {v.underlying} {px(Number(nextSeries.strike) / 1e7)} {v.strategy}, {expiryLabel(nextSeries.expiry)}.
+            </p>
+            <Button variant="outline" className="w-full" disabled={!wallet} onClick={() => act("Start round", () => client.vaultStart(v.id, nextSeries.id), () => "Auction started")}>
+              Start round
+            </Button>
+            <Hint>{anyone}</Hint>
+          </div>
+        )}
+        {canSettle && (
+          <div className="space-y-1.5 border-t pt-3">
+            <Button variant="outline" className="w-full" disabled={!wallet} onClick={() => act("Settle round", () => client.vaultSettle(v.id), () => "Round settled")}>
+              Settle round
+            </Button>
+            <Hint>{anyone}</Hint>
+          </div>
+        )}
+
         {pos && (
           <div className="border-t pt-2">
             <KV label="Your shares">{fromUnits(BigInt(pos.shares), 4)}</KV>
@@ -211,7 +328,7 @@ function VaultCard({ v }: { v: VaultRow }) {
             )}
           </div>
         )}
-        <Hint>Fee: 10% of the premium earned. No deposit, withdrawal or management fees.</Hint>
+        {m !== "buy" && <Hint>Fee: 10% of the premium earned. No deposit, withdrawal or management fees.</Hint>}
       </div>
     </Panel>
   );

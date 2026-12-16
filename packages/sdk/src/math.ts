@@ -97,3 +97,52 @@ export function payoffUsd(kind: OptionKind, strike: number, strike2: number, spo
       return Math.min(Math.max(strike2 - spot, 0), strike2 - strike);
   }
 }
+
+// ---- vault auctions -------------------------------------------------------------
+
+export const DAY_SECS = 86_400n;
+
+/** Integer square root (floor). */
+export function isqrt(n: bigint): bigint {
+  if (n < 0n) throw new RangeError("isqrt of a negative number");
+  if (n < 2n) return n;
+  let x = n;
+  let y = (x + 1n) / 2n;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) / 2n;
+  }
+  return x;
+}
+
+/** A per-day auction rate in bps scaled to `tte` seconds to expiry: a 7-decimal fraction of collateral. */
+export function auctionRate(bps: number, tte: bigint): bigint {
+  return mulDiv(BigInt(bps), isqrt((tte * SCALE * SCALE) / DAY_SECS), BPS, "down");
+}
+
+/** The rate `elapsed` seconds into an auction: linear from `start` to `floor` over `duration`, then flat. */
+export function auctionRateAt(start: bigint, floor: bigint, duration: bigint, elapsed: bigint): bigint {
+  if (floor > start || duration <= 0n) throw new RangeError("invalid auction");
+  if (elapsed >= duration) return floor;
+  return floor + mulDiv(start - floor, duration - elapsed, duration, "down");
+}
+
+export interface AuctionRound {
+  strike: bigint;
+  start_rate: bigint;
+  floor_rate: bigint;
+  auction_start: bigint;
+}
+
+/**
+ * Price per option (vault asset) of a vault auction at unix time `now`,
+ * exactly as the vault computes it: the collateral behind one option
+ * (1 unit for a call, the strike for a put) times the current rate, rounded up.
+ */
+export function auctionPrice(kind: OptionKind, r: AuctionRound, auctionSecs: bigint, now: bigint): bigint {
+  const elapsed = now > r.auction_start ? now - r.auction_start : 0n;
+  const rate = auctionRateAt(r.start_rate, r.floor_rate, auctionSecs, elapsed);
+  const perOption = kind === OptionKind.Call ? SCALE : r.strike;
+  const p = mulDiv(perOption, rate, SCALE, "up");
+  return p > 0n ? p : 1n;
+}

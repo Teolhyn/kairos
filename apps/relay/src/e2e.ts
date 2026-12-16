@@ -5,7 +5,8 @@
  *   1. Order book: alice lifts the maker's ask on an XLM call. Treasury USDC grows by exactly the taker fee.
  *   2. RFQ: alice buys a BTC call spread through the relay (taker simulates, maker co-signs, taker submits).
  *      Treasury USDC grows by exactly the quoted fee.
- *   3. Vault: alice deposits XLM into the covered-call vault, and the keeper rolls it into a live round.
+ *   3. Vault: alice deposits XLM into the covered-call vault, the vault bot starts its auction, and alice
+ *      buys part of the round. Treasury XLM grows by exactly her taker fee plus the vault's performance fee.
  *   4. Settlement: the keeper lists a 10-minute ITM put; alice writes it to herself, it settles against
  *      Reflector, she redeems the long and settles the short. Treasury grows by exactly the settlement fee.
  */
@@ -118,16 +119,26 @@ async function vaultRound() {
   await alice.vaultDeposit(v.id, amount);
   const pos1 = await reader.vaultPosition(v.id, me);
   check("deposit minted shares immediately (idle vault)", BigInt(pos1.shares) > BigInt(pos0.shares), `${fromUnits(BigInt(pos1.shares) - BigInt(pos0.shares))} shares`);
+  console.log("    waiting for the vault bot to start the auction (≤ 3 min)…");
+  const round = await waitFor("auction start", async () => ((await reader.vaultInfo(v.id)).round_active ? reader.vaultRound(v.id) : undefined), 180);
+  check(`round #${round!.index} offers ${fromUnits(BigInt(round!.size))} calls @ strike ${fromUnits(BigInt(round!.strike))}`, BigInt(round!.size) > 0n);
+  await buyFromAuction(v.id);
+}
+
+async function buyFromAuction(vaultId: string) {
+  const a = await reader.vaultAuction(vaultId);
+  if (!a || Number(a.guard) !== 0) return check("auction is selling", false, `guard ${a?.guard}`);
+  const amount = BigInt(a.min_fill) < BigInt(a.remaining) ? BigInt(a.min_fill) : BigInt(a.remaining);
+  const round0 = (await reader.vaultRound(vaultId))!;
+  const long0 = BigInt(await reader.read(reader.core.long_balance({ series_id: round0.series_id, holder: me }), "core"));
   const feeBefore = await treasury(XLM);
-  console.log("    waiting for the keeper to roll (≤ 3 min)…");
-  const round = await waitFor("vault roll", async () => ((await reader.vaultInfo(v.id)).round_active ? reader.vaultRound(v.id) : undefined), 180);
-  const feeAfter = await treasury(XLM);
-  check(
-    `round #${round!.index} sold ${fromUnits(BigInt(round!.amount))} calls @ strike ${fromUnits(BigInt(round!.strike))}`,
-    BigInt(round!.premium) > 0n,
-    `premium kept ${fromUnits(BigInt(round!.premium))} XLM`,
-  );
-  check("treasury received RFQ + performance fees in XLM", feeAfter > feeBefore, `${fromUnits(feeAfter - feeBefore)} XLM`);
+  const maxPrice = (BigInt(a.price) * 101n) / 100n;
+  const cost = BigInt(await alice.vaultBuy(vaultId, amount, maxPrice));
+  const fees = await reader.fees();
+  const expected = feeOf(cost, Number(fees.taker_bps)) + feeOf(cost, Number(fees.vault_performance_bps));
+  const long1 = BigInt(await reader.read(reader.core.long_balance({ series_id: round0.series_id, holder: me }), "core"));
+  check(`bought ${fromUnits(amount)} calls for ${fromUnits(cost)} XLM`, long1 - long0 === amount);
+  check("treasury received exactly the taker + performance fees", (await treasury(XLM)) - feeBefore === expected, `${fromUnits(expected)} XLM`);
 }
 
 async function settlement() {

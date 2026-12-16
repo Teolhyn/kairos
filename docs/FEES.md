@@ -2,11 +2,11 @@
 
 All fees go to the protocol treasury, are set in one place (`options-core`), and are capped in code: no admin can raise them past the cap.
 
-The treasury is the `treasury` address in the core's `FeeConfig` (`fees()` returns it; the admin changes it with `set_fees`). Each fee is paid in the token it is charged on: the premium token for book and RFQ fills (USDC, except vault rolls of covered calls, which are paid in the underlying), the collateral token for settlement (USDC, or the underlying for calls), and the vault's asset for performance fees. `pnpm setup:testnet` sets the treasury to the admin account.
+The treasury is the `treasury` address in the core's `FeeConfig` (`fees()` returns it; the admin changes it with `set_fees`). Each fee is paid in the token it is charged on: the premium token for book and RFQ fills (USDC), the vault's asset for vault auction fills (the underlying for covered calls, USDC for puts), the collateral token for settlement (USDC, or the underlying for calls), and the vault's asset for performance fees. `pnpm setup:testnet` sets the treasury to the admin account.
 
 | Fee | Default | Hard cap | Charged on | Paid by |
 |---|---|---|---|---|
-| Taker | 0.30% | 1.00% | premium of every book fill and RFQ fill | the taker (added to what it pays, or deducted from what it receives) |
+| Taker | 0.30% | 1.00% | premium of every book fill, RFQ fill and vault auction fill | the taker (added to what it pays, or deducted from what it receives); in a vault auction, the buyer |
 | Maker | 0 | n/a | n/a | n/a |
 | Settlement | 0.10% | 0.50% | in-the-money payout at `redeem` | the long holder |
 | Vault performance | 10% | 30% | premium a vault earns each round | the vault |

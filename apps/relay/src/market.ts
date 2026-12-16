@@ -34,10 +34,45 @@ export interface SeriesView {
   settlement?: number;
 }
 
+/** Why a vault auction is or is not selling (mirrors the vault's `Guard`). */
+export type AuctionGuard = "open" | "spot_moved" | "not_otm" | "closed" | "sold_out" | "stale";
+const GUARDS: AuctionGuard[] = ["open", "spot_moved", "not_otm", "closed", "sold_out", "stale"];
+
+/**
+ * A vault's live auction. Raw on-chain values (7-decimal strings) so the UI
+ * can recompute the ticking price exactly with `auctionPrice`.
+ */
+export interface AuctionView {
+  vaultId: string;
+  vaultName: string;
+  /** Asset the price is paid in. */
+  asset: string;
+  strategy: "call" | "put";
+  round: number;
+  seriesId: number;
+  strike: string;
+  expiry: number;
+  size: string;
+  sold: string;
+  remaining: string;
+  minFill: string;
+  /** Price per option at `updatedAt`, vault asset. */
+  price: string;
+  startRate: string;
+  floorRate: string;
+  auctionStart: number;
+  auctionSecs: number;
+  startedAt: number;
+  spotRef: string;
+  maxSpotMoveBps: number;
+  guard: AuctionGuard;
+}
+
 export interface Snapshot {
   updatedAt: number;
   spots: Record<string, number>;
   series: SeriesView[];
+  auctions: AuctionView[];
   stats: { bookPremium: number; bookFees: number; bookTrades: number; rfqFills: number; rfqPremium: number };
 }
 
@@ -46,6 +81,7 @@ let snapshot: Snapshot = {
   updatedAt: 0,
   spots: {},
   series: [],
+  auctions: [],
   stats: { bookPremium: 0, bookFees: 0, bookTrades: 0, rfqFills: 0, rfqPremium: 0 },
 };
 const settlements = new Map<number, number>();
@@ -112,11 +148,16 @@ export async function refreshSnapshot() {
       settlement: settlements.get(s.id),
     };
   });
-  const [book, rfq] = await Promise.all([reader.bookStats().catch(() => null), reader.rfqStats().catch(() => null)]);
+  const [book, rfq, auctions] = await Promise.all([
+    reader.bookStats().catch(() => null),
+    reader.rfqStats().catch(() => null),
+    readAuctions(),
+  ]);
   snapshot = {
     updatedAt: Date.now(),
     spots,
     series: views,
+    auctions,
     stats: {
       bookPremium: book ? toNumber(BigInt(book.premium)) : 0,
       bookFees: book ? toNumber(BigInt(book.fees)) : 0,
@@ -125,4 +166,38 @@ export async function refreshSnapshot() {
       rfqPremium: rfq ? toNumber(BigInt(rfq.usdc_premium)) : 0,
     },
   };
+}
+
+/** Every vault's live auction (vaults between rounds are left out). */
+export async function readAuctions(): Promise<AuctionView[]> {
+  const out = await Promise.all(
+    deployment.vaults.map(async (v): Promise<AuctionView | null> => {
+      const [round, auction, info] = await Promise.all([reader.vaultRound(v.id), reader.vaultAuction(v.id), reader.vaultInfo(v.id)]);
+      if (!round || !auction) return null;
+      return {
+        vaultId: v.id,
+        vaultName: v.name,
+        asset: v.asset,
+        strategy: v.strategy,
+        round: round.index,
+        seriesId: round.series_id,
+        strike: String(round.strike),
+        expiry: Number(round.expiry),
+        size: String(round.size),
+        sold: String(round.sold),
+        remaining: String(auction.remaining),
+        minFill: String(auction.min_fill),
+        price: String(auction.price),
+        startRate: String(round.start_rate),
+        floorRate: String(round.floor_rate),
+        auctionStart: Number(round.auction_start),
+        auctionSecs: Number(info.params.auction_secs),
+        startedAt: Number(round.started_at),
+        spotRef: String(round.spot_ref),
+        maxSpotMoveBps: Number(info.params.max_spot_move_bps),
+        guard: GUARDS[Number(auction.guard)] ?? "stale",
+      };
+    }).map((p) => p.catch((e) => (log("market", `auction read failed: ${(e as Error).message}`), null))),
+  );
+  return out.filter((a): a is AuctionView => a !== null);
 }

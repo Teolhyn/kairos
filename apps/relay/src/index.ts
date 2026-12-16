@@ -3,23 +3,24 @@
  *
  *   GET  /health            liveness + last snapshot time
  *   GET  /markets           series, spots, top of book, fair value, Greeks
- *   GET  /vaults            vault state, live round and history
+ *   GET  /vaults            vault state, live round, its auction and sales, history
  *   POST /rfq/quote         firm quote for 1–4 legs
  *   POST /rfq/sign          maker signs the taker's simulated fill
  *   POST /faucet            test USDC and underlyings
  *   GET  /entries/:address  average entry price and realized P&L per series
  *
  * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (60s).
+ * Vault rounds are not run here: they auction themselves (see vault-bot.ts).
  */
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { PORT, deployment, log, reader, sleep } from "./env.js";
 import { FaucetError, drip } from "./faucet.js";
-import { entries, indexFills } from "./indexer.js";
-import { listLadders, pushMockPrices, runVaults, settleExpired } from "./keeper.js";
+import { entries, indexFills, salesOf } from "./indexer.js";
+import { listLadders, pushMockPrices, settleExpired } from "./keeper.js";
 import { QuoteError, collectExpired, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
-import { getSnapshot, refreshSeries, refreshSnapshot } from "./market.js";
+import { getSnapshot, readAuctions, refreshSeries, refreshSnapshot } from "./market.js";
 
 const app = new Hono();
 app.use("*", cors());
@@ -28,6 +29,7 @@ app.get("/health", (c) => c.json({ ok: true, updatedAt: getSnapshot().updatedAt,
 app.get("/markets", (c) => c.json(getSnapshot()));
 
 app.get("/vaults", async (c) => {
+  const auctions = await readAuctions();
   const out = await Promise.all(
     deployment.vaults.map(async (v) => {
       const [info, round, history] = await Promise.all([
@@ -35,7 +37,9 @@ app.get("/vaults", async (c) => {
         reader.vaultRound(v.id),
         reader.vaultHistory(v.id),
       ]);
-      return { ...v, info, round, history };
+      const auction = auctions.find((a) => a.vaultId === v.id) ?? null;
+      const sales = round ? salesOf(v.id, round.index) : [];
+      return { ...v, info, round, history, auction, sales };
     }),
   );
   return c.json(out, 200, { "cache-control": "max-age=10" });
@@ -109,7 +113,6 @@ if (!disabled.has("keeper")) {
     await pushMockPrices();
     await listLadders();
     await settleExpired();
-    await runVaults();
   });
 }
 if (!disabled.has("maker")) {

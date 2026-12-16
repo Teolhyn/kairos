@@ -1,6 +1,6 @@
 /** Typed access to the relay service (market snapshot, RFQ, faucet, vaults). */
 import type { QuoteRequest, QuoteResponse } from "@kairos/sdk";
-import { RELAY } from "./deployment";
+import { FAUCET, RELAY } from "./deployment";
 
 export interface SeriesView {
   id: number;
@@ -27,11 +27,81 @@ export interface SeriesView {
   settlement?: number;
 }
 
+/** Why a vault auction is or is not selling. */
+export type AuctionGuard = "open" | "spot_moved" | "not_otm" | "closed" | "sold_out" | "stale";
+
+/** A vault's live auction. Amounts are raw 7-decimal strings in the vault asset. */
+export interface AuctionView {
+  vaultId: string;
+  vaultName: string;
+  asset: string;
+  strategy: "call" | "put";
+  round: number;
+  seriesId: number;
+  strike: string;
+  expiry: number;
+  size: string;
+  sold: string;
+  remaining: string;
+  minFill: string;
+  price: string;
+  startRate: string;
+  floorRate: string;
+  auctionStart: number;
+  auctionSecs: number;
+  startedAt: number;
+  spotRef: string;
+  maxSpotMoveBps: number;
+  guard: AuctionGuard;
+}
+
+/** One fill of a vault auction. */
+export interface SaleView {
+  id: string;
+  buyer: string;
+  amount: number;
+  /** Price per option in the vault asset. */
+  price: number;
+  ts: number;
+}
+
 export interface Snapshot {
   updatedAt: number;
   spots: Record<string, number>;
   series: SeriesView[];
+  auctions?: AuctionView[];
   stats: { bookPremium: number; bookFees: number; bookTrades: number; rfqFills: number; rfqPremium: number };
+}
+
+export interface VaultParamsView {
+  min_otm_bps: number;
+  max_otm_bps: number;
+  min_expiry_secs: string;
+  max_expiry_secs: string;
+  start_premium_bps: number;
+  floor_premium_bps: number;
+  auction_secs: string;
+  max_spot_move_bps: number;
+  min_fill_bps: number;
+  deposit_cap: string;
+}
+
+export interface RoundView {
+  index: number;
+  series_id: number;
+  strike: string;
+  expiry: string;
+  size: string;
+  sold: string;
+  collateral: string;
+  proceeds: string;
+  premium: string;
+  start_rate: string;
+  floor_rate: string;
+  auction_start: string;
+  spot_ref: string;
+  started_at: string;
+  assets_at_start: string;
 }
 
 export interface VaultRow {
@@ -49,9 +119,11 @@ export interface VaultRow {
     epoch: number;
     round_active: boolean;
     rounds_completed: number;
-    params: { min_otm_bps: number; min_expiry_secs: string; max_expiry_secs: string; deposit_cap: string };
+    params: VaultParamsView;
   };
-  round?: { index: number; series_id: number; strike: string; expiry: string; amount: string; collateral: string; premium: string; started_at: string };
+  round?: RoundView | null;
+  auction?: AuctionView | null;
+  sales?: SaleView[];
   history: {
     index: number;
     series_id: number;
@@ -59,7 +131,10 @@ export interface VaultRow {
     settlement_price: string;
     started_at: string;
     expiry: string;
+    size: string;
+    sold: string;
     collateral: string;
+    proceeds: string;
     premium: string;
     loss: string;
     pps_start: string;
@@ -77,8 +152,8 @@ export interface EntryView {
   approx: boolean;
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${RELAY}${path}`, {
+async function call<T>(path: string, body?: unknown, base = RELAY): Promise<T> {
+  const res = await fetch(`${base}${path}`, {
     method: body ? "POST" : "GET",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -94,5 +169,5 @@ export const relay = {
   quote: (req: QuoteRequest) => call<QuoteResponse>("/rfq/quote", req),
   sign: (quoteId: string, tx: string) => call<{ tx: string }>("/rfq/sign", { quoteId, tx }),
   entries: (address: string) => call<Record<number, EntryView>>(`/entries/${address}`),
-  faucet: (address: string) => call<{ hash: string; amounts: Record<string, string> }>("/faucet", { address }),
+  faucet: (address: string) => call<{ hash: string; amounts: Record<string, string> }>("/faucet", { address }, FAUCET),
 };

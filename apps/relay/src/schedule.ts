@@ -6,6 +6,9 @@
  * and puts at each. Spreads: bull call spreads one and two strikes wide
  * starting from just below the money upwards, and the mirror-image bear put
  * spreads, so a directional view has several ranges to choose from.
+ *
+ * Vault rounds (`pickSeries`, from the SDK): the soonest expiry the vault accepts, at the
+ * strike closest to the money that is still far enough out of it.
  */
 import { OptionKind } from "@kairos/sdk";
 
@@ -84,3 +87,6 @@ export function specsFor(underlying: string, spot: number, expiries: number[]): 
 export function specKey(s: { underlying: string; kind: OptionKind; strike: bigint; strike2: bigint; expiry: number }) {
   return `${s.underlying}:${s.kind}:${s.strike}:${s.strike2}:${s.expiry}`;
 }
+
+// Shared with the web app's "Start round" button.
+export { pickSeries, type RoundRules } from "@kairos/sdk";

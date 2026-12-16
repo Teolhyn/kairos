@@ -11,3 +11,5 @@ test_snapshots/
 apps/relay/data/
 maker.config.json
 .kairos-maker-key
+vault-bot.config.json
+.kairos-vault-bot-key

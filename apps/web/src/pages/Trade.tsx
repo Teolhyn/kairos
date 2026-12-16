@@ -3,6 +3,7 @@ import { ChevronUp } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Empty, Field, Hint, KV, Panel, Segmented } from "@/components/kit";
+import { useAuctionBuy } from "@/components/AuctionBuy";
 import { PayoffChart } from "@/components/PayoffChart";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
@@ -11,14 +12,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { deployment } from "@/lib/deployment";
 import { countdown, expiryLabel, nf, pct, px, strike as fmtStrike } from "@/lib/format";
 import { isVanilla, maxPayout, pnlAtExpiry, useAccount, useMediaQuery, useNow } from "@/lib/hooks";
-import { relay, type SeriesView } from "@/lib/relay";
+import { guardShort, usdOf } from "@/lib/auction";
+import { relay, type AuctionView, type SeriesView } from "@/lib/relay";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const TICK = 0.0001;
 const TAKER_BPS = 30;
 
-type Venue = "book" | "rfq";
+type Venue = "book" | "rfq" | "vault";
 type Pick = { id: number; side: "buy" | "sell" };
 
 const kindLabel = (s: SeriesView) => (s.kind === 0 ? "Call" : s.kind === 1 ? "Put" : s.kind === 2 ? "Bull call spread" : "Bear put spread");
@@ -169,10 +171,12 @@ export default function Trade() {
 // ---- chain ------------------------------------------------------------------------
 
 function Quote({ s, side, selected, onPick }: { s?: SeriesView; side: "buy" | "sell"; selected?: Pick; onPick: (p: Pick) => void }) {
+  const { snapshot } = useStore();
   if (!s) return <span className="text-faint">–</span>;
   const v = side === "buy" ? s.ask : s.bid;
   const on = selected?.id === s.id && selected.side === side;
-  return (
+  const auction = side === "buy" ? snapshot?.auctions?.find((a) => a.seriesId === s.id && a.guard === "open") : undefined;
+  const button = (
     <button
       onClick={() => onPick({ id: s.id, side })}
       title={side === "buy" ? "Buy at the ask" : "Sell at the bid"}
@@ -184,6 +188,21 @@ function Quote({ s, side, selected, onPick }: { s?: SeriesView; side: "buy" | "s
     >
       {v ? px(v) : "—"}
     </button>
+  );
+  if (!auction) return button;
+  const p = Number(auction.price) / 1e7;
+  const usd = usdOf(auction, p, snapshot?.spots[s.underlying] ?? 0);
+  return (
+    <span className="inline-flex items-center gap-1">
+      {button}
+      <button
+        onClick={() => onPick({ id: s.id, side })}
+        className="num text-[10px] font-semibold text-up"
+        title={`${auction.vaultName} auction: ${p.toFixed(6)} ${auction.asset} (≈ ${px(usd)} USDC), ${(Number(auction.remaining) / 1e7).toLocaleString("en-US")} left`}
+      >
+        V
+      </button>
+    </span>
   );
 }
 
@@ -387,12 +406,20 @@ function Depth({ series }: { series: SeriesView }) {
 // ---- ticket -----------------------------------------------------------------------
 
 function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: number; side: "buy" | "sell"; onSide: (s: "buy" | "sell") => void }) {
-  const { wallet, client, act } = useStore();
+  const { wallet, client, act, snapshot } = useStore();
   const { positions } = useAccount();
   const vanilla = isVanilla(series);
+  const auction: AuctionView | undefined = snapshot?.auctions?.find((a) => a.seriesId === series.id);
+  const auctionOpen = auction?.guard === "open";
   // The book only helps when someone rests on the other side; otherwise ask the maker over RFQ.
   const bookFor = (sd: "buy" | "sell") => vanilla && (sd === "buy" ? series.ask : series.bid) > 0;
-  const [venue, setVenue] = useState<Venue>(bookFor(side) ? "book" : "rfq");
+  // Buying: the cheaper of the book's ask and a vault auction, after the same taker fee.
+  const defaultVenue = (sd: "buy" | "sell"): Venue => {
+    const vaultUsd = auction && auctionOpen ? usdOf(auction, Number(auction.price) / 1e7, spot) : Infinity;
+    if (sd === "buy" && auctionOpen && (!bookFor("buy") || vaultUsd < series.ask)) return "vault";
+    return bookFor(sd) ? "book" : "rfq";
+  };
+  const [venue, setVenue] = useState<Venue>(defaultVenue(side));
   const [size, setSize] = useState("1");
   const [price, setPrice] = useState(() => (side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
   const [quote, setQuote] = useState<QuoteResponse>();
@@ -402,8 +429,9 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
   useEffect(() => {
     setPrice((side === "buy" ? series.ask || series.fair : series.bid || series.fair).toFixed(4));
     setQuote(undefined);
-    setVenue(bookFor(side) ? "book" : "rfq");
+    setVenue(defaultVenue(side));
   }, [side, series.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vault = useAuctionBuy(venue === "vault" ? auction : undefined, size);
 
   const held = Number(positions.find((p) => p.series_id === series.id)?.long ?? 0n) / 1e7;
   // Selling something you hold: default to closing out exactly what you have.
@@ -411,7 +439,8 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
     if (side === "sell" && held > 0) setSize(String(held));
   }, [side, held, series.id]);
   const qty = Number(size) || 0;
-  const px0 = venue === "rfq" && quote ? Math.abs(Number(quote.quote.premium) / 1e7) / qty : Number(price) || 0;
+  const vaultPx = auction ? usdOf(auction, Number(vault.price) / 1e7, spot) : 0;
+  const px0 = venue === "vault" ? vaultPx : venue === "rfq" && quote ? Math.abs(Number(quote.quote.premium) / 1e7) / qty : Number(price) || 0;
   const premium = px0 * qty;
   const fee = (premium * TAKER_BPS) / 10_000;
   const long = side === "buy";
@@ -517,10 +546,24 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
           options={[
             { value: "book", label: "Order book", disabled: !vanilla, title: vanilla ? undefined : "Spreads trade over RFQ" },
             { value: "rfq", label: "RFQ" },
+            ...(auction
+              ? [
+                  {
+                    value: "vault" as const,
+                    label: "Vault auction",
+                    disabled: side !== "buy" || !auctionOpen,
+                    title: side !== "buy" ? "Vaults only sell" : auctionOpen ? `${auction.vaultName}, paid in ${auction.asset}` : guardShort[auction.guard],
+                  },
+                ]
+              : []),
           ]}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Size" hint={`${series.underlying} options`} className={venue === "rfq" ? "col-span-2" : ""}>
+          <Field
+            label="Size"
+            hint={venue === "vault" && auction ? `max ${fromUnits(BigInt(auction.remaining), 2)}` : `${series.underlying} options`}
+            className={venue !== "book" ? "col-span-2" : ""}
+          >
             <Input className="num" inputMode="decimal" value={size} onChange={(e) => (setSize(e.target.value), setQuote(undefined))} />
           </Field>
           {venue === "book" && (
@@ -551,6 +594,29 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
           </div>
         )}
 
+        {venue === "vault" && auction ? (
+          <div>
+            <KV label="Price per option">
+              <span className="num">
+                {fromUnits(vault.price, 6)} {auction.asset}
+                {auction.asset !== "USDC" && <span className="text-muted-foreground"> ≈ {px(vaultPx)}</span>}
+              </span>
+            </KV>
+            <KV label="Cost">{vault.cost ? `${fromUnits(vault.cost, 4)} ${auction.asset}` : "—"}</KV>
+            <KV label="Taker fee (0.30%)">{vault.cost ? fromUnits(vault.fee, 4) : "—"}</KV>
+            <KV label="Break-even">{px0 ? px(breakeven) : "—"}</KV>
+            <KV label="You pay" strong>
+              {vault.cost ? (
+                <>
+                  {fromUnits(vault.total, 4)} {auction.asset}
+                  {auction.asset !== "USDC" && <span className="font-normal text-muted-foreground"> ≈ {nf(usdOf(auction, Number(vault.total) / 1e7, spot), 2)} USDC</span>}
+                </>
+              ) : (
+                "—"
+              )}
+            </KV>
+          </div>
+        ) : (
         <div>
           <KV label="Premium">{premium ? `${nf(premium, 4)} USDC` : "—"}</KV>
           <KV label="Taker fee (0.30%)">{premium ? nf(fee, 4) : "—"}</KV>
@@ -560,10 +626,15 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
             {premium ? `${nf(premium + (long ? fee : -fee), 4)} USDC` : "—"}
           </KV>
         </div>
+        )}
 
         {!wallet ? (
           <Button className="w-full" size="lg" disabled>
             Connect a wallet to trade
+          </Button>
+        ) : venue === "vault" ? (
+          <Button className={cn("w-full", action)} size="lg" disabled={disabled || vault.busy || !!vault.problem} onClick={vault.buy}>
+            Buy from {auction?.vaultName ?? "vault"}
           </Button>
         ) : venue === "book" ? (
           <Button className={cn("w-full", action)} size="lg" disabled={disabled} onClick={submitBook}>
@@ -583,8 +654,11 @@ function Ticket({ series, spot, side, onSide }: { series: SeriesView; spot: numb
             {quote ? "Quote expired, request again" : "Request quote"}
           </Button>
         )}
-        <Hint>
-          {venue === "book"
+        <Hint className={venue === "vault" && vault.problem && qty > 0 ? "text-down" : undefined}>
+          {venue === "vault"
+            ? (qty > 0 && vault.problem) ||
+              `The vault writes these against its own ${auction?.asset} and sells them in a falling-price auction; you pay the price when your transaction lands, in ${auction?.asset}. Your max price is 1% above the current one.`
+            : venue === "book"
             ? long
               ? "Escrows USDC at your limit. Whatever matches fills now; the rest rests as an order you can cancel from Portfolio. Resting orders must be worth at least 0.1 USDC."
               : writes

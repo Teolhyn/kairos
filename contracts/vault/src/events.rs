@@ -58,6 +58,7 @@ pub struct Sold {
     pub index: u32,
     #[topic]
     pub buyer: Address,
+    pub series_id: u32,
     pub amount: i128,
     /// Price per option, in the vault asset.
     pub price: i128,

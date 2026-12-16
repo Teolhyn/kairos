@@ -289,8 +289,17 @@ impl OptionVault {
         storage::set_state(&env, &state);
         storage::set_round(&env, Some(&round));
         storage::bump_instance(&env);
-        events::Sold { index: round.index, buyer, amount, price, cost, fee: taker_fee, performance_fee: perf }
-            .publish(&env);
+        events::Sold {
+            index: round.index,
+            buyer,
+            series_id: round.series_id,
+            amount,
+            price,
+            cost,
+            fee: taker_fee,
+            performance_fee: perf,
+        }
+        .publish(&env);
         cost
     }
 

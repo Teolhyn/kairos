@@ -8,7 +8,6 @@
  *   bids and asks resting on the series closest to the money. The
  *   underlyings are shared out over the accounts (the book caps open orders
  *   per account).
- * - **Vault bids**: the keeper asks it for a bid on each new vault round.
  */
 import {
   OrderBookClient,
@@ -97,28 +96,6 @@ export async function sign(quoteId: string, txJson: string): Promise<string> {
   issued.delete(quoteId); // one signature per quote
   log("rfq", `signed quote ${quoteId} (${q.legs.length} legs, premium ${toNumber(BigInt(q.premium))})`);
   return signed;
-}
-
-/**
- * The maker's bid for a vault round: buys `amount` options at 95% of fair
- * value, paid in the vault's asset (underlying units for covered calls).
- */
-export function vaultBid(s: Series, amount: bigint, asset: "underlying" | "usdc", vault: string, minPremium: bigint): QuoteJson {
-  const spot = spotOf(s.underlying);
-  const perOptionUsd = fairValue(s, spot).price * 0.95;
-  const perOption = asset === "underlying" ? perOptionUsd / spot : perOptionUsd;
-  let premium = toFixed7(perOption * toNumber(amount));
-  if (premium < minPremium) premium = minPremium;
-  const token = asset === "usdc" ? deployment.assets.USDC.contract : deployment.assets[s.underlying].contract;
-  return {
-    id: nonce().toString(),
-    maker: makerSigner.address,
-    taker: vault,
-    legs: [{ series_id: s.id, amount: amount.toString(), taker_buys: false, open: true }],
-    premium_token: token,
-    premium: (-premium).toString(),
-    valid_until: Math.floor(Date.now() / 1000) + 120,
-  };
 }
 
 // ---- resting book liquidity --------------------------------------------------------

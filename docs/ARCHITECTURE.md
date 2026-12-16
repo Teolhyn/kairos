@@ -12,7 +12,7 @@ src/
   events.rs       #[contractevent] definitions and emit helpers
   errors.rs       #[contracterror] codes
   types.rs        #[contracttype] structs owned by the contract
-  helpers/        logic (matching engine, ledger, oracle adapter, validation, vault sale)
+  helpers/        logic (matching engine, ledger, oracle adapter, validation, vault auction)
   test/           setup.rs fixtures plus one test_*.rs per feature
 ```
 
@@ -33,11 +33,9 @@ Contracts call each other through these interfaces, not by importing each other'
   - USDC for bids;
   - longs for asks, which it holds as a core position.
 - **RFQ** never holds funds between transactions. `execute(quote, taker)` requires `maker.require_auth_for_args((quote,))` and `taker.require_auth()`. Both signatures cover the same invocation, and the `(maker, id)` nonce makes each quote single-use.
-- **Vaults** authorize their own nested calls with `authorize_as_current_contract`:
-  - `core.write`, which pulls the collateral;
-  - `rfq.execute`, in which the vault is the taker.
+- **Vaults** sell each round in an on-chain Dutch auction. `buy` takes the buyer's payment and fee (in the buyer's auth tree), then calls `core.write(vault, …, buyer)` directly. The vault is the direct invoker of `write`, so that auth is implicit; it pre-authorizes only the nested collateral transfer with `authorize_as_current_contract`. Collateral is locked only as options sell.
 
-  Before selling, a roll checks the guards (strike distance against oracle spot, expiry window, minimum premium).
+  Starting a round checks the series (kind, collateral, OTM band, expiry window). Every fill checks the strike is still out of the money, the oracle is fresh and spot has not moved past the guard; `reprice` restarts the price path once it has.
 
 ## Rounding
 
@@ -60,7 +58,8 @@ The relay (`apps/relay`) is a convenience. The protocol does not depend on it.
 
 - **Market snapshot:** one request returns every series with its book top, fair value and Greeks.
 - **RFQ desk:** the demo maker prices with Black-Scholes, applies a 4% spread and keeps quotes for 45 s. Before signing, it re-simulates the taker's transaction itself and refuses unless every authorization asked of the maker is exactly what its own quote requires. The taker, in turn, takes only the maker's signed entry from the reply and places it in its own transaction, so neither side signs anything the other built blindly.
-- **Keeper:** lists daily and weekly strike ladders, settles expired series, purges expired orders, and settles and rolls vaults.
+- **Keeper:** lists daily and weekly strike ladders, settles expired series and purges expired orders.
+- **Vault bot** (`pnpm vault-bot`, its own key): starts vault rounds, re-prices paused auctions, buys what is left at the floor and settles rounds. None of these needs a role; see [Run the vault bot](VAULT-BOT.md).
 - **Faucet:** sends test USDC, BTC and ETH.
 
-Anyone can call `settle_series` and `settle_round`. If the keeper stops, the effect is that no new series get listed and the vaults stay idle. Funds remain fully redeemable.
+Anyone can call `settle_series`, `start_round`, `reprice` and `settle_round`. If the keeper stops, no new series get listed, so vaults run out of series to sell. Funds remain fully redeemable.
