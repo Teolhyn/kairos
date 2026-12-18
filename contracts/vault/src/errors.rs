@@ -48,4 +48,6 @@ pub enum Error {
     RepriceNotAllowed = 21,
     /// The oracle's recent history is too thin to measure volatility.
     VolUnavailable = 22,
+    /// The option is worth too little to sell: pick a strike nearer the money or a later expiry.
+    ValueTooLow = 23,
 }

@@ -202,6 +202,7 @@ impl OptionVault {
         }
         let now = env.ledger().timestamp();
         let px = auction::pricing(&env, &cfg, &params, &core, series.strike, series.expiry, spot);
+        guards::check_value(&env, cfg.kind, series.strike, px.value);
         let round = Round {
             index: state.rounds_completed + 1,
             series_id,

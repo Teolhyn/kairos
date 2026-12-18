@@ -24,7 +24,8 @@
 //! - fills revert once spot has moved more than `max_spot_move_bps` since
 //!   the price was set; `reprice` then restarts the auction from the top;
 //! - the price never goes below the floor, `floor_mult_bps` of the option's
-//!   value.
+//!   value, and a round starts only on an option worth at least 0.01% of its
+//!   collateral.
 //!
 //! The value comes from the chain alone: Black-Scholes on the oracle spot,
 //! the strike and the time left, with volatility measured from the oracle's

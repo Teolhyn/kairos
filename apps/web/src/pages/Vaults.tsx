@@ -1,4 +1,4 @@
-import { OptionKind, fromUnits, pickSeries, toUnits, type UserPosition } from "@kairos/sdk";
+import { OptionKind, fromUnits, roundCandidates, toUnits, type UserPosition } from "@kairos/sdk";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AuctionBuyForm } from "@/components/AuctionBuy";
@@ -111,17 +111,17 @@ function VaultCard({ v }: { v: VaultRow }) {
   const cutoff = Number(p.min_expiry_secs);
   const canSettle = !!round && now >= Number(round.expiry) + 90;
   const kind = v.strategy === "call" ? OptionKind.Call : OptionKind.Put;
-  const nextSeries =
+  const candidates =
     !round && tvl > 0 && snapshot && spot
-      ? pickSeries(
+      ? roundCandidates(
           snapshot.series.map((s) => ({ ...s, strike: toUnits(s.strike.toFixed(7)), strike2: toUnits(s.strike2.toFixed(7)) })),
           v.underlying,
           kind,
           spot,
           { minOtmBps: p.min_otm_bps, maxOtmBps: p.max_otm_bps, minTte: cutoff + Number(p.auction_secs), maxTte: Number(p.max_expiry_secs) },
           now,
-        )
-      : undefined;
+        ).map((s) => s.id)
+      : [];
   const lastRounds = [...v.history].reverse().slice(-24);
   const maxP = Math.max(1e-9, ...lastRounds.map((h) => Math.abs(n7(h.premium) - n7(h.loss))));
   const maxIn = mode === "deposit" ? bal(balances, v.asset, 7).replace(/,/g, "") : fromUnits(BigInt(pos?.shares ?? 0n));
@@ -297,12 +297,10 @@ function VaultCard({ v }: { v: VaultRow }) {
         )}
 
         {/* Steps anyone can take when the bot has not. */}
-        {nextSeries && (
+        {candidates.length > 0 && (
           <div className="space-y-1.5 border-t pt-3">
-            <p className="text-sm">
-              No round live. Next: {v.underlying} {px(Number(nextSeries.strike) / 1e7)} {v.strategy}, {expiryLabel(nextSeries.expiry)}.
-            </p>
-            <Button variant="outline" className="w-full" disabled={!wallet} onClick={() => act("Start round", () => client.vaultStart(v.id, nextSeries.id), () => "Auction started")}>
+            <p className="text-sm">No round live. The next one sells the nearest listed {v.strategy} that is worth selling.</p>
+            <Button variant="outline" className="w-full" disabled={!wallet} onClick={() => act("Start round", () => client.vaultStart(v.id, candidates), () => "Auction started")}>
               Start round
             </Button>
             <Hint>{anyone}</Hint>

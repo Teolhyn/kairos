@@ -7,8 +7,8 @@
  * starting from just below the money upwards, and the mirror-image bear put
  * spreads, so a directional view has several ranges to choose from.
  *
- * Vault rounds (`pickSeries`, from the SDK): the soonest expiry the vault accepts, at the
- * strike closest to the money that is still far enough out of it.
+ * Vault rounds (`roundCandidates`, from the SDK): sooner expiries first, then strikes
+ * closer to the money that are still far enough out of it.
  */
 import { OptionKind } from "@kairos/sdk";
 
@@ -92,4 +92,4 @@ export function specKey(s: { underlying: string; kind: OptionKind; strike: bigin
 }
 
 // Shared with the web app's "Start round" button.
-export { pickSeries, type RoundRules } from "@kairos/sdk";
+export { roundCandidates, type RoundRules } from "@kairos/sdk";

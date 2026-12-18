@@ -273,3 +273,18 @@ fn a_thin_oracle_history_cannot_price_a_round() {
     let call = f.series(kairos_shared::types::OptionKind::Call, STRIKE, EXPIRY);
     assert_eq!(f.vault.try_start_round(&Address::generate(&f.env), &call), err(Error::VolUnavailable));
 }
+
+#[test]
+fn a_round_needs_an_option_worth_selling() {
+    let f = Fixture::new();
+    let a = f.depositor(10_000 * ONE);
+    f.vault.deposit(&a, &(10_000 * ONE));
+    // A 28% OTM call a day out is ~5.7 standard deviations away: worth nothing.
+    let soon = T0 + DAY + AUCTION - (T0 + DAY + AUCTION) % 300;
+    let far = f.series(kairos_shared::types::OptionKind::Call, 32 * ONE / 100, soon);
+    assert_eq!(f.vault.try_start_round(&Address::generate(&f.env), &far), err(Error::ValueTooLow));
+    // The same strike a week out is worth selling.
+    let later = f.series(kairos_shared::types::OptionKind::Call, 32 * ONE / 100, EXPIRY);
+    let r = f.vault.start_round(&Address::generate(&f.env), &later);
+    assert!(r.value * 10_000 >= ONE, "{}", r.value);
+}
