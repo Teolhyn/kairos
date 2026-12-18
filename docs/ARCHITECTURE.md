@@ -42,6 +42,7 @@ Contracts call each other through these interfaces, not by importing each other'
 A passkey wallet is an [OpenZeppelin smart account](https://github.com/stellar/smart-account-kit) with one WebAuthn signer. To Kairos it is just an `Address`, so every `require_auth` in the contracts works for it unchanged. Two things differ from a `G…` account:
 
 - **It cannot be a transaction's source.** The wallet signs only its own authorization entries (address credentials, verified by its `__check_auth`). The relay's fee sponsor (`POST /sponsor`) puts the call in a transaction from its own account and pays the fee. The sponsor's signature covers only the envelope, so it refuses any authorization that would rely on it: entries with source-account credentials, calls to contracts other than Kairos's, and deployments of any code but the wallet's (`apps/relay/src/sponsor-policy.ts`).
+- **Its passkey has to find it.** On a new device the browser knows only the passkey. smart-account-kit asks an indexer for the transaction that created the wallet, then checks that transaction, the wallet's code and its signer itself. The relay answers that lookup for Kairos wallets (`apps/relay/src/wallets.ts`). A wrong answer cannot connect anyone, because the kit rejects a wallet whose creation transaction does not check out.
 - **It is a contract.** Core skips the position index for contracts, because the order book and vaults hold options for many users. The admin marks the wallet's code with `set_account_code`, and its instances are indexed like any account.
 
 ## Rounding

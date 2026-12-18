@@ -6,10 +6,11 @@
  * accepts. It speaks the smart-account relayer protocol, so smart-account-kit
  * can use it as its `relayerUrl`.
  */
-import { BASE_FEE, Operation, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
+import { Address, BASE_FEE, Operation, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 import { deployment, keys, Mutex, server } from "./env.js";
 import { RateLimit } from "./ratelimit.js";
 import { SponsorError, checkSponsoredCall, type SponsorPolicy } from "./sponsor-policy.js";
+import { recordBirth } from "./wallets.js";
 
 /** Most the sponsor pays in resource fees for one call: 5 XLM. */
 const MAX_RESOURCE_FEE = 50_000_000n;
@@ -54,6 +55,10 @@ export async function sponsor(body: unknown): Promise<{ hash: string; returnValu
     if (sent.status === "ERROR") throw new Error(`send failed: ${sent.errorResult?.toXdr("base64")}`);
     const done = await server.pollTransaction(sent.hash, { attempts: 30 });
     if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`transaction ${sent.hash} ${done.status}`);
+    // A new wallet: remember where it was born, so its passkey can find it from any device.
+    if (caller === "deploy" && done.returnValue) {
+      recordBirth(Address.fromScVal(done.returnValue).toString(), { hash: sent.hash, ledger: done.ledger });
+    }
     return { hash: sent.hash, returnValue: done.returnValue?.toXdr("base64") };
   });
 }

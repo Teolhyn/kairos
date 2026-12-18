@@ -26,6 +26,8 @@ function loadKit(): Promise<SmartAccountKit> {
         webauthnVerifierAddress: config.webauthnVerifier,
         // The kit sends wallet deployments here; Kairos calls go through `passkeySigner`.
         relayerUrl: `${RELAY}/sponsor`,
+        // A passkey finds its wallet on a new device through the relay (see relay wallets.ts).
+        indexerUrl: `${RELAY}/wallets`,
         storage: new IndexedDBStorage(),
         rpName: "Kairos",
       }),

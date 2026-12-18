@@ -8,6 +8,7 @@
  *   POST /rfq/sign          maker signs the taker's simulated fill
  *   POST /faucet            test USDC and underlyings
  *   POST /sponsor           submits a smart wallet's signed call and pays the fee
+ *   GET  /wallets/api/lookup/:credentialId  the wallet a passkey created
  *   GET  /entries/:address  average entry price and realized P&L per series
  *
  * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (60s).
@@ -23,6 +24,7 @@ import { listLadders, pushMockPrices, settleExpired } from "./keeper.js";
 import { QuoteError, collectExpired, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
 import { getSnapshot, readAuctions, refreshSeries, refreshSnapshot } from "./market.js";
 import { sponsor } from "./sponsor.js";
+import { lookup } from "./wallets.js";
 import { SponsorError } from "./sponsor-policy.js";
 
 const app = new Hono();
@@ -95,6 +97,13 @@ app.post("/sponsor", async (c) => {
     if (status === 500) log("sponsor", (e as Error).message);
     return c.json({ success: false, error: (e as Error).message }, status);
   }
+});
+
+// Lets a passkey find its wallet from any device (see wallets.ts).
+app.get("/wallets/api/lookup/:credentialId", async (c) => {
+  const id = c.req.param("credentialId").toLowerCase();
+  if (!/^([0-9a-f]{2}){1,1024}$/.test(id)) return c.json({ error: "credential id must be hex" }, 400);
+  return c.json(await lookup(id));
 });
 
 // Hono serializes bigints poorly; the SDK types carry them.
