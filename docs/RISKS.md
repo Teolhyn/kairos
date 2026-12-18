@@ -20,6 +20,7 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 | Whoever starts a vault round | Choose the series, within the guards | Pick a strike outside the band, set the price or the volatility, or sell below the floor |
 | Reflector oracle | Determine the settlement price | n/a |
 | Relay / market maker | Choose what to quote, or stop quoting | Fill anything you did not sign |
+| Fee sponsor (relay) | Submit and pay for your passkey wallet's calls, or refuse to | Change a call your wallet signed, or authorize anything for it |
 
 ## Market risks
 
@@ -30,3 +31,4 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 - A vault values its option from about 100 minutes of oracle prices. That realized volatility is noisy and can miss what the market expects; it is scaled and clamped, and the auction runs from above the value to below it, but a vault can still sell cheap after a calm stretch.
 - Vault auction parameters (value multiples, volatility scaling and bounds, duration, guards) are set by the admin, within hard caps in the contract.
 - Upgrades are admin-controlled. On mainnet this should be a multisig behind a timelock.
+- Passkey wallets depend on the relay to submit their transactions. While it is down they cannot trade, but their positions and collateral stay in the contracts. The wallet contract and its passkey verifier are OpenZeppelin's and are not audited either.

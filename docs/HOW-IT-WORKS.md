@@ -4,7 +4,7 @@ Kairos is an options venue on Stellar. Smart contracts hold every option and eve
 
 ## The instrument
 
-Each option is a **series**: an underlying (XLM, BTC or ETH), a kind, a strike and an expiry. All series are **European**, which means they can only be exercised at expiry. They are **cash-settled** and **fully collateralized**.
+Each option is a **series**: an underlying (XLM, BTC, ETH, SOL or XRP), a kind, a strike and an expiry. All series are **European**, which means they can only be exercised at expiry. They are **cash-settled** and **fully collateralized**.
 
 | Kind | Pays at expiry (per option) | Writer locks | Paid in |
 |---|---|---|---|
