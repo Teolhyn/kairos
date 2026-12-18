@@ -1,11 +1,17 @@
 # Settings shared by deploy.sh and remove.sh. Override any of them in the
 # environment, e.g. `DOMAIN=options.example.com scripts/server/deploy.sh host`.
+# DOMAIN can also live in .env.
 
 # Name of the install: system user, systemd units (<name>-relay,
 # <name>-vault-bot), /opt/<name>, /var/www/<name>, /etc/caddy/<name>.caddy.
 NAME="${NAME:-kairos}"
-# Public hostname. Its DNS A/AAAA records must point at the server.
-DOMAIN="${DOMAIN:-kairos.hynnaconsulting.fi}"
+# Public hostname, from the environment or from DOMAIN=… in the repo's .env
+# (which stays out of git). Its DNS A/AAAA records must point at the server.
+if [ -z "${DOMAIN:-}" ]; then
+  env_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.env"
+  [ -f "$env_file" ] && DOMAIN="$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1 | tr -d "\"'")"
+fi
+[ -n "${DOMAIN:-}" ] || { echo "no DOMAIN: add DOMAIN=options.example.com to .env" >&2; exit 1; }
 # Relay port on the server's loopback; Caddy proxies https://DOMAIN/api/* to it.
 PORT="${PORT:-8790}"
 # Address the relay listens on. 127.0.0.1 suits a Caddy on the host; a Caddy

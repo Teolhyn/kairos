@@ -15,8 +15,9 @@
 # in $SITES_DIR/<name>/ instead (site.caddy and www/) and Caddy is reloaded in
 # its container. Other sites are left alone. Run it again to update.
 #
-# Settings (name, domain, port, network) are in config.sh; override them in
-# the environment. Needs Node 22+ on the server, and rsync on both ends.
+# The public hostname comes from DOMAIN=… in .env, which is uploaded with the
+# keys. Other settings (name, port, network) are in config.sh; override any of
+# them in the environment. Needs Node 22+ on the server, and rsync on both ends.
 set -euo pipefail
 
 HOST="${1:-}"
