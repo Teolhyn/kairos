@@ -6,15 +6,21 @@
 #                              its keys (.env) and indexed data
 #
 # Expects NAME, DOMAIN, PORT, NETWORK, CADDYFILE and STAGE in the environment.
-# It touches only its own files and one `import` line in the Caddyfile.
+#
+# Two Caddy setups are handled:
+#   - Caddy on the host: writes <caddy dir>/<name>.caddy and adds one
+#     `import` line to the Caddyfile (backed up; restored if invalid).
+#   - Caddy in Docker whose Caddyfile imports $SITES_DIR/*/site.caddy (a
+#     host folder mounted at the same path): writes $SITES_DIR/<name>/ with
+#     site.caddy and the web build in www/, has the relay listen where the
+#     container can reach it, and reloads Caddy inside the container.
+# It touches nothing else.
 set -euo pipefail
 
 : "${NAME:?}" "${DOMAIN:?}" "${PORT:?}" "${NETWORK:?}" "${CADDYFILE:?}" "${STAGE:?}"
 APP="/opt/$NAME"
-WEB="/var/www/$NAME"
+WEB="${WEB_DIR:-/var/www/$NAME}"
 DATA_HOME="/var/lib/$NAME"
-SNIPPET="/etc/caddy/$NAME.caddy"
-IMPORT="import $SNIPPET"
 UNIT_DIR=/etc/systemd/system
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -22,7 +28,68 @@ die() { printf '\033[31merror: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
 
+# Finds the Caddyfile: $CADDYFILE if it exists, else the --config of a
+# running caddy process. Sets CADDYFILE, SNIPPET (next to it) and IMPORT;
+# without one, SNIPPET goes in $APP and nothing is imported.
+find_caddy() {
+  if [ ! -f "$CADDYFILE" ]; then
+    local running
+    running=$(pgrep -a caddy 2>/dev/null | sed -n 's/.*--config[ =]\([^ ]*\).*/\1/p' | head -1)
+    [ -n "$running" ] && [ -f "$running" ] && CADDYFILE=$running
+  fi
+  if [ -f "$CADDYFILE" ]; then
+    SNIPPET="$(dirname "$CADDYFILE")/$NAME.caddy"
+  else
+    SNIPPET="$APP/$NAME.caddy"
+  fi
+  IMPORT="import $SNIPPET"
+}
+
 have_caddy() { command -v caddy >/dev/null && [ -f "$CADDYFILE" ]; }
+
+# A running Caddy container that imports per-site files from a folder shared
+# with the host. Sets DOCKER_CADDY, SITES_DIR, CADDY_CONF, GATEWAY, SUBNET
+# and points WEB, SNIPPET, BIND and UPSTREAM at it. CADDY_CONTAINER picks
+# the container when the name does not contain "caddy".
+detect_docker_caddy() {
+  DOCKER_CADDY=""
+  command -v docker >/dev/null || return 0
+  local c=${CADDY_CONTAINER:-}
+  [ -n "$c" ] || c=$(docker ps --format '{{.Names}}' | grep -i caddy | head -1 || true)
+  [ -n "$c" ] || return 0
+  local sites
+  sites=$(docker exec "$c" printenv SITES_DIR 2>/dev/null || true)
+  [ -n "$sites" ] && [ -d "$sites" ] || return 0
+  # The folder must be the same on both sides of the mount.
+  docker inspect "$c" --format '{{range .Mounts}}{{.Source}}={{.Destination}}{{"\n"}}{{end}}' | grep -qxF "$sites=$sites" || return 0
+  local net
+  net=$(docker inspect "$c" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | head -1)
+  DOCKER_CADDY=$c
+  SITES_DIR=$sites
+  CADDY_CONF=$(docker inspect "$c" --format '{{join .Config.Cmd " "}}' | sed -n 's/.*--config[ =]\([^ ]*\).*/\1/p')
+  CADDY_CONF=${CADDY_CONF:-/etc/caddy/Caddyfile}
+  GATEWAY=$(docker network inspect "$net" --format '{{(index .IPAM.Config 0).Gateway}}')
+  SUBNET=$(docker network inspect "$net" --format '{{(index .IPAM.Config 0).Subnet}}')
+  WEB="$SITES_DIR/$NAME/www"
+  SNIPPET="$SITES_DIR/$NAME/site.caddy"
+  UPSTREAM=$GATEWAY
+  # The container reaches the host on the network gateway; the relay's API is
+  # public through /api anyway.
+  [ "${BIND:-127.0.0.1}" = 127.0.0.1 ] && BIND=0.0.0.0
+  return 0
+}
+
+# Validates and reloads the Caddy in $DOCKER_CADDY; removes $SNIPPET on failure.
+docker_caddy_apply() {
+  if ! docker exec "$DOCKER_CADDY" caddy validate --config "$CADDY_CONF" --adapter caddyfile >/tmp/"$NAME"-caddy-validate.log 2>&1; then
+    rm -f "$SNIPPET"
+    cat /tmp/"$NAME"-caddy-validate.log >&2
+    die "Caddy rejected the config; removed $SNIPPET"
+  fi
+  docker exec "$DOCKER_CADDY" caddy reload --config "$CADDY_CONF" --adapter caddyfile
+}
+
+ufw_active() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; }
 
 # Validates the Caddyfile and reloads Caddy; restores $1 (a backup) on failure.
 caddy_apply() {
@@ -41,10 +108,17 @@ install() {
 
   say "checking tools"
   command -v rsync >/dev/null || die "rsync missing: apt install rsync"
-  command -v node >/dev/null || die "Node.js missing: install Node 22 or newer (e.g. https://github.com/nodesource/distributions)"
-  local major
-  major=$(node -p 'process.versions.node.split(".")[0]')
-  [ "$major" -ge 22 ] || die "Node $(node -v) is too old: need 22 or newer"
+  # The services run as their own user, so Node must be installed system-wide
+  # (an nvm install lives in one user's home and is not on PATH here).
+  local major=0
+  command -v node >/dev/null && major=$(node -p 'process.versions.node.split(".")[0]')
+  if [ "$major" -lt 22 ]; then
+    command -v apt-get >/dev/null || die "need Node 22+ installed system-wide (not via nvm)"
+    say "installing Node 22 system-wide from NodeSource (found: ${major/#0/none})"
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+    apt-get install -y nodejs >/dev/null
+    hash -r
+  fi
   if ! command -v pnpm >/dev/null; then
     local want
     want=$(node -p "require('$src/package.json').packageManager.split('@')[1]")
@@ -53,6 +127,13 @@ install() {
   fi
   local pnpm
   pnpm=$(command -v pnpm)
+
+  detect_docker_caddy
+  if [ -n "$DOCKER_CADDY" ]; then
+    say "Caddy runs in Docker ($DOCKER_CADDY): site in $SITES_DIR/$NAME, relay on $BIND:$PORT via $GATEWAY"
+    # Left over from installs before this mode existed.
+    rm -rf "/var/www/$NAME" "$APP/$NAME.caddy"
+  fi
 
   say "user and files"
   id -u "$NAME" >/dev/null 2>&1 ||
@@ -88,7 +169,7 @@ Wants=network-online.target
 [Service]
 User=$NAME
 WorkingDirectory=$APP
-Environment=HOME=$DATA_HOME NETWORK=$NETWORK PORT=$PORT BIND=127.0.0.1
+Environment=HOME=$DATA_HOME NETWORK=$NETWORK PORT=$PORT BIND=${BIND:-127.0.0.1}
 ExecStart=$pnpm --filter @kairos/relay start
 Restart=always
 RestartSec=5
@@ -126,12 +207,14 @@ EOF
   systemctl restart "$NAME-vault-bot"
 
   say "Caddy"
+  [ -n "$DOCKER_CADDY" ] || find_caddy
+  mkdir -p "$(dirname "$SNIPPET")"
   cat >"$SNIPPET" <<EOF
 # Kairos ($NAME): written by scripts/server/remote.sh, removed by remove.sh.
 $DOMAIN {
 	encode zstd gzip
 	handle_path /api/* {
-		reverse_proxy 127.0.0.1:$PORT
+		reverse_proxy ${UPSTREAM:-127.0.0.1}:$PORT
 	}
 	handle {
 		root * $WEB
@@ -140,7 +223,14 @@ $DOMAIN {
 	}
 }
 EOF
-  if have_caddy; then
+  if [ -n "$DOCKER_CADDY" ]; then
+    chmod -R a+rX "$SITES_DIR/$NAME"
+    if ufw_active; then
+      ufw allow from "$SUBNET" to any port "$PORT" proto tcp comment "$NAME relay for $DOCKER_CADDY" >/dev/null
+    fi
+    docker_caddy_apply
+    say "done: https://$DOMAIN"
+  elif have_caddy; then
     local backup
     backup="$CADDYFILE.bak-$NAME-$(date +%Y%m%d%H%M%S)"
     cp "$CADDYFILE" "$backup"
@@ -148,7 +238,10 @@ EOF
     caddy_apply "$backup"
     say "done: https://$DOMAIN (Caddyfile backup: $backup)"
   else
-    say "Caddy not found at $CADDYFILE: add '$IMPORT' to your Caddy config yourself"
+    say "no Caddyfile found (looked at $CADDYFILE and running caddy processes)"
+    echo "    The site block is in $SNIPPET. Add it to your Caddy config, or rerun with"
+    echo "    CADDYFILE=/path/to/Caddyfile. The relay (127.0.0.1:$PORT) and the build in $WEB are running."
+    pgrep -a caddy || echo "    (no caddy process found; is Caddy running in Docker?)"
   fi
   systemctl --no-pager --lines=0 status "$NAME-relay" "$NAME-vault-bot" || true
 }
@@ -160,6 +253,16 @@ remove() {
   rm -f "$UNIT_DIR/$NAME-relay.service" "$UNIT_DIR/$NAME-vault-bot.service"
   systemctl daemon-reload
 
+  detect_docker_caddy
+  if [ -n "$DOCKER_CADDY" ]; then
+    say "Caddy ($DOCKER_CADDY)"
+    rm -rf "${SITES_DIR:?}/$NAME"
+    docker exec "$DOCKER_CADDY" caddy reload --config "$CADDY_CONF" --adapter caddyfile || true
+    if ufw_active; then
+      ufw delete allow from "$SUBNET" to any port "$PORT" proto tcp >/dev/null 2>&1 || true
+    fi
+  fi
+  find_caddy
   if [ -f "$SNIPPET" ] || { [ -f "$CADDYFILE" ] && grep -qxF "$IMPORT" "$CADDYFILE"; }; then
     say "Caddy"
     if have_caddy; then

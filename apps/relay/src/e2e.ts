@@ -9,6 +9,8 @@
  *      buys part of the round. Treasury XLM grows by exactly her taker fee plus the vault's performance fee.
  *   4. Settlement: the keeper lists a 10-minute ITM put; alice writes it to herself, it settles against
  *      Reflector, she redeems the long and settles the short. Treasury grows by exactly the settlement fee.
+ *   5. Smart wallet: a new smart account (an Ed25519 key standing in for a passkey) gets test funds,
+ *      then repeats 1 and 2. It holds no XLM for fees: the relay sponsors every transaction.
  */
 import {
   KairosClient,
@@ -26,11 +28,14 @@ import {
 } from "@kairos/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { deployment, keeper, reader, sleep } from "./env.js";
+import { deployTestWallet } from "./test-wallet.js";
 
 const RELAY = process.env.RELAY_URL ?? deployment.relayUrl;
+const FAUCET = process.env.FAUCET_URL ?? deployment.faucetUrl ?? RELAY;
 const aliceKey = process.env.ALICE_SECRET;
 if (!aliceKey) throw new Error("ALICE_SECRET missing: run pnpm setup:testnet");
-const alice = new KairosClient(deployment, keypairSigner(Keypair.fromSecret(aliceKey), deployment.networkPassphrase));
+const aliceKp = Keypair.fromSecret(aliceKey);
+const alice = new KairosClient(deployment, keypairSigner(aliceKp, deployment.networkPassphrase));
 const me = alice.signer!.address;
 const USDC = deployment.assets.USDC.contract;
 const XLM = deployment.assets.XLM.contract;
@@ -42,8 +47,8 @@ function check(label: string, ok: boolean, detail = "") {
   if (!ok) failures++;
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${RELAY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function post<T>(path: string, body: unknown, base = RELAY): Promise<T> {
+  const res = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok) throw new Error(`${path}: ${json.error}`);
   return json as T;
@@ -60,8 +65,8 @@ async function waitFor<T>(label: string, fn: () => Promise<T | undefined>, timeo
   }
 }
 
-async function bookTrade() {
-  console.log("\n1. Order book");
+async function bookTrade(client = alice) {
+  if (client === alice) console.log("\n1. Order book");
   const now = Date.now() / 1000;
   const series = (await reader.listSeries()).filter((s) => s.underlying === "XLM" && s.kind === OptionKind.Call && s.expiry > now + 3600);
   const withAsk = [];
@@ -74,15 +79,16 @@ async function bookTrade() {
   const { s, ask } = withAsk[0];
   const size = toUnits(10);
   const before = await treasury(USDC);
-  const r = await alice.placeOrder(s.id, Side.Buy, ask, size, TimeInForce.Ioc);
+  const r = await client.placeOrder(s.id, Side.Buy, ask, size, TimeInForce.Ioc);
   const after = await treasury(USDC);
   const expectedFee = feeOf((ask * size) / 10_000_000n, 30);
   check(`bought ${fromUnits(r.filled)} of series ${s.id} @ ${fromUnits(ask)}`, BigInt(r.filled) === size);
   check("treasury received the taker fee", after - before === BigInt(r.fee), `${fromUnits(after - before)} USDC (expected ≈ ${fromUnits(expectedFee)})`);
 }
 
-async function rfqSpread() {
-  console.log("\n2. RFQ");
+async function rfqSpread(client = alice) {
+  if (client === alice) console.log("\n2. RFQ");
+  const me = client.signer!.address;
   const now = Date.now() / 1000;
   const s = (await reader.listSeries()).find((x) => x.underlying === "BTC" && x.kind === OptionKind.CallSpread && x.expiry > now + 3600);
   if (!s) return check("BTC call spread listed", false);
@@ -91,15 +97,15 @@ async function rfqSpread() {
   console.log(`    quote ${q.quote.id}: ${fromUnits(BigInt(q.quote.premium))} USDC, fee ${fromUnits(BigInt(q.fee))}`);
   const longBefore = await reader.positions(me).then((p) => BigInt(p.find((x) => x.series_id === s.id)?.long ?? 0n));
   const before = await treasury(USDC);
-  const json = await prepareFill(alice, q.quote);
+  const json = await prepareFill(client, q.quote);
   const { tx } = await post<{ tx: string }>("/rfq/sign", { quoteId: q.quote.id, tx: json });
-  const paid = await submitFill(alice, json, tx, q.quote);
+  const paid = await submitFill(client, json, tx, q.quote);
   const after = await treasury(USDC);
   const longAfter = await reader.positions(me).then((p) => BigInt(p.find((x) => x.series_id === s.id)?.long ?? 0n));
   check("taker received the spread", longAfter - longBefore === amount, `${fromUnits(longAfter - longBefore)} of series ${s.id}`);
   check("treasury received the RFQ fee", after - before === BigInt(q.fee) && paid === BigInt(q.fee), `${fromUnits(after - before)} USDC`);
   try {
-    await submitFill(alice, json, tx, q.quote);
+    await submitFill(client, json, tx, q.quote);
     check("replaying the quote fails", false);
   } catch {
     check("replaying the quote fails", true);
@@ -194,9 +200,29 @@ async function settlement() {
   check("writer + holder got back collateral minus the fee", usdcBefore + fromCollateral(strike, amount) - settleFee === usdcAfter, `${fromUnits(usdcAfter - usdcBefore)} USDC`);
 }
 
+async function smartWallet() {
+  console.log("\n5. Smart wallet, fees sponsored by the relay");
+  const wallet = await deployTestWallet(aliceKp, RELAY);
+  check("deployed a smart account", true, wallet.address);
+  await post("/faucet", { address: wallet.address }, FAUCET);
+  const client = new KairosClient(deployment, wallet);
+  const usdc = await client.tokenBalance(USDC, wallet.address);
+  check("faucet paid the wallet without trustlines", usdc > 0n, `${fromUnits(usdc)} USDC`);
+  console.log("    order book:");
+  await bookTrade(client);
+  console.log("    RFQ:");
+  await rfqSpread(client);
+}
+
 const fromCollateral = (strike: bigint, amount: bigint) => (strike * amount + 9_999_999n) / 10_000_000n;
 
-const steps: Record<string, () => Promise<void>> = { book: bookTrade, rfq: rfqSpread, vault: vaultRound, settle: settlement };
+const steps: Record<string, () => Promise<void>> = {
+  book: () => bookTrade(),
+  rfq: () => rfqSpread(),
+  vault: vaultRound,
+  settle: settlement,
+  smart: smartWallet,
+};
 const only = process.argv.slice(2).filter((a) => a in steps);
 for (const [name, fn] of Object.entries(steps)) {
   if (only.length && !only.includes(name)) continue;

@@ -25,6 +25,8 @@ export const keys = {
   keeper: secret("KEEPER_SECRET"),
   maker: secret("MAKER_SECRET"),
   issuer: secret("ISSUER_SECRET"),
+  /** Pays for smart-wallet transactions; without it `/sponsor` is off. */
+  sponsor: process.env.SPONSOR_SECRET ? Keypair.fromSecret(process.env.SPONSOR_SECRET) : undefined,
 };
 
 const pass = deployment.networkPassphrase;
@@ -47,6 +49,7 @@ export class Mutex {
 }
 
 export const keeperLock = new Mutex();
+export const issuerLock = new Mutex();
 export const makerLock = new Mutex();
 
 /**

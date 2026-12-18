@@ -192,8 +192,7 @@ export default function Directional() {
                 Not enough USDC
               </Button>
               <Hint>
-                You have {nf(usdc, 2)} USDC and need about {nf(needed, 2)}. Open the account menu, then <b>Add trustlines</b> and{" "}
-                <b>Get test funds</b>.
+                You have {nf(usdc, 2)} USDC and need about {nf(needed, 2)}. Open the account menu and choose <b>Get test funds</b>.
               </Hint>
             </div>
           ) : quote && quoteLeft > 0 ? (

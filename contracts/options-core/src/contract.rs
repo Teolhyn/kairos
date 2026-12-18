@@ -133,6 +133,13 @@ impl OptionsCore {
         storage::set_lister(&env, &lister, enabled);
     }
 
+    /// Marks contract code as a user account (a smart wallet), so its
+    /// instances get a position index. Admin only.
+    pub fn set_account_code(env: Env, wasm_hash: BytesN<32>, enabled: bool) {
+        access::require_admin(&env);
+        storage::set_account_code(&env, &wasm_hash, enabled);
+    }
+
     /// Pauses writing and listing; venues stop matching. Admin or guardian.
     /// Transfers, settlement, redemption and closing stay open while paused.
     pub fn pause(env: Env, caller: Address) {
@@ -413,6 +420,10 @@ impl OptionsCore {
 
     pub fn guardian(env: Env) -> Option<Address> {
         storage::guardian(&env)
+    }
+
+    pub fn is_account_code(env: Env, wasm_hash: BytesN<32>) -> bool {
+        storage::is_account_code(&env, &wasm_hash)
     }
 
     pub fn is_lister(env: Env, who: Address) -> bool {

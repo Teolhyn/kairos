@@ -16,11 +16,12 @@ describe("schedule", () => {
 
   it("uses nice strike grids", () => {
     expect(niceStep(2344)).toBe(2500);
-    expect(niceStep(0.006)).toBe(0.01);
+    expect(niceStep(0.006)).toBe(0.005);
     expect(niceStep(72.7)).toBe(100);
     expect(strikeLadder(46_884)).toEqual([40_000, 42_500, 45_000, 47_500, 50_000, 52_500, 55_000]);
-    expect(strikeLadder(0.1217)).toEqual([0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15]);
-    expect(strikeLadder(55.64, 1)).toEqual([50, 55, 60]);
+    // XLM: 5% of spot is 0.006, so strikes go 0.005 apart, not 0.01.
+    expect(strikeLadder(0.1217)).toEqual([0.105, 0.11, 0.115, 0.12, 0.125, 0.13, 0.135]);
+    expect(strikeLadder(55.64, 1)).toEqual([52.5, 55, 57.5]);
   });
 
   it("builds calls, puts and a range of spreads per expiry", () => {

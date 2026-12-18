@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { cn } from "@/lib/utils";
 import arch from "../../../../docs/ARCHITECTURE.md?raw";
 import fees from "../../../../docs/FEES.md?raw";
+import start from "../../../../docs/GETTING-STARTED.md?raw";
 import how from "../../../../docs/HOW-IT-WORKS.md?raw";
 import mm from "../../../../docs/MARKET-MAKING.md?raw";
 import risks from "../../../../docs/RISKS.md?raw";
@@ -12,7 +13,8 @@ import vaultBot from "../../../../docs/VAULT-BOT.md?raw";
 import yieldDoc from "../../../../docs/YIELD.md?raw";
 
 const PAGES = [
-  { slug: "", title: "How it works", md: how },
+  { slug: "", title: "Getting started", md: start },
+  { slug: "how-it-works", title: "How it works", md: how },
   { slug: "yield", title: "Where the yield comes from", md: yieldDoc },
   { slug: "fees", title: "Fees", md: fees },
   { slug: "risks", title: "Risks & trust", md: risks },

@@ -1,8 +1,8 @@
-/** Wallet connections: Stellar Wallets Kit (Freighter, xBull, Lobstr, …) or a local burner key. */
-import { keypairSigner, type Signer } from "@kairos/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
+/** Wallet connections: Stellar Wallets Kit (Freighter, xBull, Lobstr, …) or a passkey smart wallet. */
+import type { AnySigner, Signer } from "@kairos/sdk";
+import { passkeySigner } from "./passkey";
 
-export type WalletKind = "kit" | "burner";
+export type WalletKind = "kit" | "passkey";
 
 export interface StoredWallet {
   kind: WalletKind;
@@ -11,12 +11,12 @@ export interface StoredWallet {
 }
 
 const STORAGE_KEY = "kairos:wallet";
-const BURNER_KEY = "kairos:burner";
 
 export function loadStoredWallet(): StoredWallet | undefined {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredWallet) : undefined;
+    const w = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as StoredWallet | null;
+    // Kinds this version no longer offers start disconnected.
+    return w && (w.kind === "kit" || w.kind === "passkey") ? w : undefined;
   } catch {
     return undefined;
   }
@@ -74,16 +74,8 @@ function kitSigner(wallet: StoredWallet, networkPassphrase: string): Signer {
   };
 }
 
-export function burnerKeypair(): Keypair {
-  const existing = localStorage.getItem(BURNER_KEY);
-  if (existing) return Keypair.fromSecret(existing);
-  const kp = Keypair.random();
-  localStorage.setItem(BURNER_KEY, kp.secret());
-  return kp;
-}
-
-export function signerFor(wallet: StoredWallet, networkPassphrase: string): Signer {
-  return wallet.kind === "burner" ? keypairSigner(burnerKeypair(), networkPassphrase) : kitSigner(wallet, networkPassphrase);
+export function signerFor(wallet: StoredWallet, networkPassphrase: string): AnySigner {
+  return wallet.kind === "passkey" ? passkeySigner(wallet.address) : kitSigner(wallet, networkPassphrase);
 }
 
 export async function disconnectKit(networkPassphrase: string) {

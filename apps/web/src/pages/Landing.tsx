@@ -79,7 +79,7 @@ const VENUES = [
   {
     title: "Option vaults",
     body:
-      "Deposit once. Each round the vault writes out-of-the-money options against your deposit and sells them to market makers over RFQ. The premium is your yield, and on-chain guards bound every strike the keeper picks.",
+      "Deposit once. Each round the vault values an out-of-the-money option on-chain and sells it in an open auction, written against your deposit as buyers take it. The premium is your yield, and on-chain guards bound every round.",
     spec: [
       ["Strategies", "covered call, cash-secured put"],
       ["Guards", "≥3% OTM, expiry window, min premium"],
@@ -150,13 +150,13 @@ function SectionHead({ index, title, children }: { index: string; title: React.R
 
 const STEPS = [
   ["Deposit", "You deposit 10,000 XLM. Between rounds, shares are minted at once; during a round, the deposit waits for the next one."],
-  ["Write", "The vault writes a weekly call 8% above spot and sells it to a market maker over RFQ, in one transaction."],
+  ["Auction", "The vault prices a call 8% above spot from the oracle and auctions it from above that value down; anyone can buy any part."],
   ["Settle", "At expiry the oracle fixes the price. Below the strike the vault keeps everything; above it, it pays only the difference."],
   ["Repeat", "Stay for the next round, or leave: queued withdrawals are paid at the closing share price."],
 ];
 
 const FEES = [
-  ["Taker", "0.30", "1.00", "Premium of every order book or RFQ fill"],
+  ["Taker", "0.30", "1.00", "Premium of every order book, RFQ or vault auction fill"],
   ["Maker", "0", "0", "Resting orders are free"],
   ["Settlement", "0.10", "0.50", "In-the-money payout at redemption"],
   ["Vault performance", "10", "30", "Premium a vault earns each round"],

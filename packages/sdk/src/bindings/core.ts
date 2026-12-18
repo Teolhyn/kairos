@@ -514,6 +514,11 @@ export interface Client {
   set_underlying: ({config}: {config: UnderlyingConfig}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
   /**
+   * Construct and simulate a is_account_code transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  is_account_code: ({wasm_hash}: {wasm_hash: Buffer}, options?: MethodOptions) => Promise<AssembledTransaction<boolean>>
+
+  /**
    * Construct and simulate a migrate_holdings transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * One-time step after upgrading a core that predates `Holding` entries.
    * Until it runs, every series uses the legacy entries (so an upgraded
@@ -522,6 +527,13 @@ export interface Client {
    * deployments start migrated.
    */
   migrate_holdings: (options?: MethodOptions) => Promise<AssembledTransaction<u32>>
+
+  /**
+   * Construct and simulate a set_account_code transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Marks contract code as a user account (a smart wallet), so its
+   * instances get a position index. Admin only.
+   */
+  set_account_code: ({wasm_hash, enabled}: {wasm_hash: Buffer, enabled: boolean}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
   /**
    * Construct and simulate a writer_collateral transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -622,7 +634,9 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAANc2hvcnRfYmFsYW5jZQAAAAAAAAIAAAAAAAAACXNlcmllc19pZAAAAAAAAAQAAAAAAAAABndyaXRlcgAAAAAAEwAAAAEAAAAL",
         "AAAAAAAAAD1Hcm9zcyBwYXlvdXQgb2YgYGFtb3VudGAgbG9uZ3MgYXQgdGhlIGZpeGVkIHNldHRsZW1lbnQgcHJpY2UuAAAAAAAADnBheW91dF9wcmV2aWV3AAAAAAACAAAAAAAAAAlzZXJpZXNfaWQAAAAAAAAEAAAAAAAAAAZhbW91bnQAAAAAAAsAAAABAAAACw==",
         "AAAAAAAAAFtBZGRzIG9yIHVwZGF0ZXMgYW4gdW5kZXJseWluZy4KU2VyaWVzIGFscmVhZHkgbGlzdGVkIGtlZXAgdGhlIG9yYWNsZSB0aGV5IHdlcmUgbGlzdGVkIHdpdGguAAAAAA5zZXRfdW5kZXJseWluZwAAAAAAAQAAAAAAAAAGY29uZmlnAAAAAAfQAAAAEFVuZGVybHlpbmdDb25maWcAAAAA",
+        "AAAAAAAAAAAAAAAPaXNfYWNjb3VudF9jb2RlAAAAAAEAAAAAAAAACXdhc21faGFzaAAAAAAAA+4AAAAgAAAAAQAAAAE=",
         "AAAAAAAAASZPbmUtdGltZSBzdGVwIGFmdGVyIHVwZ3JhZGluZyBhIGNvcmUgdGhhdCBwcmVkYXRlcyBgSG9sZGluZ2AgZW50cmllcy4KVW50aWwgaXQgcnVucywgZXZlcnkgc2VyaWVzIHVzZXMgdGhlIGxlZ2FjeSBlbnRyaWVzIChzbyBhbiB1cGdyYWRlZApjb3JlIGJlaGF2ZXMgZXhhY3RseSBhcyBiZWZvcmUpOyBhZnRlcndhcmRzIHNlcmllcyBsaXN0ZWQgc28gZmFyIGtlZXAKdGhlbSBhbmQgbGF0ZXIgc2VyaWVzIHVzZSBvbmUgYEhvbGRpbmdgIHBlciBhY2NvdW50LiBGcmVzaApkZXBsb3ltZW50cyBzdGFydCBtaWdyYXRlZC4AAAAAABBtaWdyYXRlX2hvbGRpbmdzAAAAAAAAAAEAAAAE",
+        "AAAAAAAAAGpNYXJrcyBjb250cmFjdCBjb2RlIGFzIGEgdXNlciBhY2NvdW50IChhIHNtYXJ0IHdhbGxldCksIHNvIGl0cwppbnN0YW5jZXMgZ2V0IGEgcG9zaXRpb24gaW5kZXguIEFkbWluIG9ubHkuAAAAAAAQc2V0X2FjY291bnRfY29kZQAAAAIAAAAAAAAACXdhc21faGFzaAAAAAAAA+4AAAAgAAAAAAAAAAdlbmFibGVkAAAAAAEAAAAA",
         "AAAAAAAAAAAAAAARd3JpdGVyX2NvbGxhdGVyYWwAAAAAAAACAAAAAAAAAAlzZXJpZXNfaWQAAAAAAAAEAAAAAAAAAAZ3cml0ZXIAAAAAABMAAAABAAAACw==",
         "AAAAAAAAADNDb2xsYXRlcmFsIGB3cml0ZWAgd291bGQgdGFrZSBmb3IgYGFtb3VudGAgb3B0aW9ucy4AAAAAE2NvbGxhdGVyYWxfcmVxdWlyZWQAAAAAAgAAAAAAAAAJc2VyaWVzX2lkAAAAAAAABAAAAAAAAAAGYW1vdW50AAAAAAALAAAAAQAAAAs=",
         "AAAAAAAAAINMaXN0cyBtYW55IHNlcmllcyBpbiBvbmUgY2FsbCAoa2VlcGVycyBsaXN0IHdob2xlIHN0cmlrZSBsYWRkZXJzKS4KQWxyZWFkeS1saXN0ZWQgc3BlY3MgYXJlIHNraXBwZWQgYW5kIHRoZWlyIGV4aXN0aW5nIGlkIHJldHVybmVkLgAAAAATY3JlYXRlX3Nlcmllc19iYXRjaAAAAAACAAAAAAAAAAZjYWxsZXIAAAAAABMAAAAAAAAABXNwZWNzAAAAAAAD6gAAB9AAAAAKU2VyaWVzU3BlYwAAAAAAAQAAA+oAAAAE",
@@ -670,7 +684,9 @@ export class Client extends ContractClient {
         short_balance: this.txFromJSON<i128>,
         payout_preview: this.txFromJSON<i128>,
         set_underlying: this.txFromJSON<null>,
+        is_account_code: this.txFromJSON<boolean>,
         migrate_holdings: this.txFromJSON<u32>,
+        set_account_code: this.txFromJSON<null>,
         writer_collateral: this.txFromJSON<i128>,
         collateral_required: this.txFromJSON<i128>,
         create_series_batch: this.txFromJSON<Array<u32>>,

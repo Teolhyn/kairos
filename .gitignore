@@ -13,3 +13,4 @@ maker.config.json
 .kairos-maker-key
 vault-bot.config.json
 .kairos-vault-bot-key
+.claude/

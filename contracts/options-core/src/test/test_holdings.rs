@@ -70,3 +70,29 @@ fn legacy_series_keep_their_entries_after_migration() {
     assert!(has(&f, &DataKey::Holding(new, buyer.clone())));
     assert!(!has(&f, &DataKey::Long(new, buyer)));
 }
+
+#[test]
+fn smart_wallets_of_approved_code_are_indexed() {
+    let f = Fixture::new();
+    let w = f.user();
+    f.fund(&f.usdc, &w, 200_000 * ONE);
+    let put = f.series("BTC", OptionKind::Put, 90_000 * ONE, 0);
+    // Any contract stands in for a smart wallet: what matters is its code.
+    let wallet = f.oracle.address.clone();
+    let code = match wallet.executable() {
+        Some(soroban_sdk::Executable::Wasm(hash)) => hash,
+        _ => panic!("expected a wasm contract"),
+    };
+
+    f.core.write(&w, &put, &ONE, &wallet);
+    assert_eq!(f.core.positions(&wallet).len(), 0);
+
+    f.core.set_account_code(&code, &true);
+    assert!(f.core.is_account_code(&code));
+    f.core.write(&w, &put, &ONE, &wallet);
+    let p = f.core.positions(&wallet).get(0).unwrap();
+    assert_eq!((p.series_id, p.long), (put, 2 * ONE));
+
+    f.core.set_account_code(&code, &false);
+    assert!(!f.core.is_account_code(&code));
+}
