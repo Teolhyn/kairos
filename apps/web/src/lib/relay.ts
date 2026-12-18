@@ -1,5 +1,5 @@
 /** Typed access to the relay service (market snapshot, RFQ, faucet, vaults). */
-import type { QuoteRequest, QuoteResponse } from "@kairos/sdk";
+import type { QuoteRequest, QuoteResponse, SponsoredCall, SponsoredResult } from "@kairos/sdk";
 import { FAUCET, RELAY } from "./deployment";
 
 export interface SeriesView {
@@ -182,5 +182,7 @@ export const relay = {
   quote: (req: QuoteRequest) => call<QuoteResponse>("/rfq/quote", req),
   sign: (quoteId: string, tx: string) => call<{ tx: string }>("/rfq/sign", { quoteId, tx }),
   entries: (address: string) => call<Record<number, EntryView>>(`/entries/${address}`),
-  faucet: (address: string) => call<{ hash: string; amounts: Record<string, string> }>("/faucet", { address }, FAUCET),
+  faucet: (address: string) => call<{ amounts: Record<string, string> }>("/faucet", { address }, FAUCET),
+  /** Submits a smart wallet's signed call; the relay pays the fee. */
+  sponsor: async (c: SponsoredCall) => (await call<{ data: SponsoredResult }>("/sponsor", c)).data,
 };

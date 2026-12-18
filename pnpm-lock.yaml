@@ -193,6 +193,9 @@ importers:
       hono:
         specifier: ^5.0.3
         version: 5.0.3
+      smart-account-kit:
+        specifier: ^0.11.1
+        version: 0.11.1(debug@4.4.3)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -254,6 +257,9 @@ importers:
       react-router-dom:
         specifier: ^7.18.7
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      smart-account-kit:
+        specifier: ^0.11.1
+        version: 0.11.1(debug@4.4.3)
       sonner:
         specifier: ^2.0.8
         version: 2.0.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1555,6 +1561,9 @@ packages:
 
   '@scure/bip39@1.6.0':
     resolution: {integrity: sha512-+lF0BbLiJNwVlev4eKelw1WWLaiKXw7sSl8T6FvBlWkdX+94aGJ4o8XjUdlyhTCjd8c+B3KT3JfS8P0bLRNU6A==}
+
+  '@simplewebauthn/browser@13.3.0':
+    resolution: {integrity: sha512-BE/UWv6FOToAdVk0EokzkqQQDOWtNydYlY6+OrmiZ5SCNmb41VehttboTetUM3T/fr6EAFYVXjz4My2wg230rQ==}
 
   '@sinclair/typebox@0.34.52':
     resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
@@ -3475,6 +3484,20 @@ packages:
 
   slow-redact@0.3.2:
     resolution: {integrity: sha512-MseHyi2+E/hBRqdOi5COy6wZ7j7DxXRz9NkseavNYSvvWC06D8a5cidVZX3tcG5eCW3NIyVU4zT63hw0Q486jw==}
+
+  smart-account-kit-bindings@0.6.0:
+    resolution: {integrity: sha512-xjlX58NNYLNK7OJnn3rwjs/NWuWE6+4b+pM6CaG6M7IVX8N7laQ2LTYXIaxe/rSzCjKXrJZGQ8k1eMrn0XOQ/A==}
+    peerDependencies:
+      '@stellar/stellar-sdk': ^17.4.0
+
+  smart-account-kit@0.11.1:
+    resolution: {integrity: sha512-R9lqv4u35cEmKgJFGF+9pXlf/A5Mx8zkopUfYfWpR1AmdIg7J6mqo9Qz44zOvYkAxXRP+cRYaTzAsC7929CSPA==}
+    engines: {node: '>=22.12.0', pnpm: '>=10.0.0'}
+    peerDependencies:
+      '@creit-tech/stellar-wallets-kit': '>=2.6.0 <3.0.0'
+    peerDependenciesMeta:
+      '@creit-tech/stellar-wallets-kit':
+        optional: true
 
   smol-toml@1.9.1:
     resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
@@ -5588,6 +5611,8 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
+
+  '@simplewebauthn/browser@13.3.0': {}
 
   '@sinclair/typebox@0.34.52': {}
 
@@ -8012,6 +8037,19 @@ snapshots:
       crypt: 0.0.2
 
   slow-redact@0.3.2: {}
+
+  smart-account-kit-bindings@0.6.0(@stellar/stellar-sdk@17.5.0(debug@4.4.3)):
+    dependencies:
+      '@stellar/stellar-sdk': 17.5.0(debug@4.4.3)
+
+  smart-account-kit@0.11.1(debug@4.4.3):
+    dependencies:
+      '@simplewebauthn/browser': 13.3.0
+      '@stellar/stellar-sdk': 17.5.0(debug@4.4.3)
+      smart-account-kit-bindings: 0.6.0(@stellar/stellar-sdk@17.5.0(debug@4.4.3))
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   smol-toml@1.9.1: {}
 

@@ -1,5 +1,5 @@
-import { ExternalLink, KeyRound, LogOut, Plus, Droplets, Wallet } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Droplets, ExternalLink, Fingerprint, LogOut, Plus, Wallet } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { deployment, explorer } from "@/lib/deployment";
 import { short } from "@/lib/format";
+import { passkeysEnabled } from "@/lib/passkey";
 import { relay } from "@/lib/relay";
 import { bal, useStore } from "@/lib/store";
 
@@ -33,21 +34,17 @@ export function Account() {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuItem onSelect={() => connect("kit")} className="flex-col items-start gap-0.5 py-2">
-            <span className="flex items-center gap-2 font-medium">
-              <Wallet className="size-4" /> Browser wallet
-            </span>
-            <span className="text-xs text-muted-foreground">Freighter, xBull, Lobstr…</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => connect("burner")} className="flex-col items-start gap-0.5 py-2">
-            <span className="flex items-center gap-2 font-medium">
-              <KeyRound className="size-4" /> Burner key
-            </span>
-            <span className="text-xs text-muted-foreground">Testnet key stored in this browser</span>
-          </DropdownMenuItem>
+          {passkeysEnabled && (
+            <>
+              <Choice icon={<Fingerprint />} title="Create a passkey wallet" note="Face ID, Touch ID or a security key. No extension, no fees." onSelect={() => connect("new-passkey")} />
+              <Choice icon={<Fingerprint />} title="Use my passkey" note="Sign in to a passkey wallet you already made" onSelect={() => connect("passkey")} />
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <Choice icon={<Wallet />} title="Browser wallet" note="Freighter, xBull, Lobstr…" onSelect={() => connect("kit")} />
           <DropdownMenuSeparator />
           <p className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">
-            Testnet only. Burners get XLM from friendbot; use the faucet for test USDC and the other assets.
+            Testnet only. Kairos pays the fees of passkey wallets; browser wallets pay their own in test XLM.
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -82,7 +79,8 @@ export function Account() {
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onSelect={drip}>
-            <Droplets /> Get test funds <span className="ml-auto text-xs text-muted-foreground">25k USDC…</span>
+            <Droplets /> Get test funds{" "}
+            <span className="ml-auto text-xs text-muted-foreground">{wallet.kind === "passkey" ? "USDC and XLM" : "USDC, BTC, ETH…"}</span>
           </DropdownMenuItem>
         )}
         <DropdownMenuItem asChild>
@@ -92,9 +90,20 @@ export function Account() {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={disconnect} variant="destructive">
-          <LogOut /> Disconnect <span className="ml-auto text-xs">{wallet.kind}</span>
+          <LogOut /> Disconnect <span className="ml-auto text-xs">{wallet.kind === "passkey" ? "passkey" : "browser wallet"}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function Choice({ icon, title, note, onSelect }: { icon: ReactNode; title: string; note: string; onSelect: () => void }) {
+  return (
+    <DropdownMenuItem onSelect={onSelect} className="flex-col items-start gap-0.5 py-2">
+      <span className="flex items-center gap-2 font-medium [&_svg]:size-4">
+        {icon} {title}
+      </span>
+      <span className="text-xs text-muted-foreground">{note}</span>
+    </DropdownMenuItem>
   );
 }

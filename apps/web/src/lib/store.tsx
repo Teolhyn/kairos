@@ -7,14 +7,18 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { toast } from "sonner";
 import { deployment } from "./deployment";
 import { relay, type Snapshot } from "./relay";
-import { burnerKeypair, connectKit, disconnectKit, loadStoredWallet, signerFor, storeWallet, type StoredWallet } from "./wallet";
+import { connectPasskeyWallet, createPasskeyWallet, disconnectPasskeyWallet } from "./passkey";
+import { connectKit, disconnectKit, loadStoredWallet, signerFor, storeWallet, type StoredWallet } from "./wallet";
+
+/** How to connect: a browser wallet, an existing passkey wallet, or a new one. */
+export type ConnectHow = "kit" | "passkey" | "new-passkey";
 
 interface Store {
   wallet?: StoredWallet;
   client: KairosClient;
   snapshot?: Snapshot;
   balances: Record<string, bigint>;
-  connect(kind: "kit" | "burner"): Promise<void>;
+  connect(how: ConnectHow): Promise<void>;
   disconnect(): void;
   refresh(): void;
   /** Runs a chain action with pending / success / error toasts. Returns undefined on failure. */
@@ -68,16 +72,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [wallet, client, tick]);
 
   const connect = useCallback(
-    async (kind: "kit" | "burner") => {
+    async (how: ConnectHow) => {
       try {
         let w: StoredWallet;
-        if (kind === "kit") {
+        if (how === "kit") {
           w = await connectKit(deployment.networkPassphrase);
+        } else if (how === "passkey") {
+          w = { kind: "passkey", address: await connectPasskeyWallet() };
         } else {
-          const kp = burnerKeypair();
-          w = { kind: "burner", address: kp.publicKey() };
-          // Fund a fresh burner with friendbot (XLM for fees).
-          await fetch(`${deployment.friendbotUrl}?addr=${kp.publicKey()}`).catch(() => undefined);
+          const id = toast.loading("Creating your wallet…");
+          try {
+            w = { kind: "passkey", address: await createPasskeyWallet() };
+            toast.success("Wallet created. Get test funds from the account menu.", { id });
+          } catch (e) {
+            toast.dismiss(id);
+            throw e;
+          }
         }
         storeWallet(w);
         setWallet(w);
@@ -90,6 +100,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const disconnect = useCallback(() => {
     void disconnectKit(deployment.networkPassphrase);
+    void disconnectPasskeyWallet();
     storeWallet(undefined);
     setWallet(undefined);
   }, []);
