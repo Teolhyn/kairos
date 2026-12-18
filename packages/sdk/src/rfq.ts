@@ -20,7 +20,7 @@ import {
   type xdr,
 } from "@stellar/stellar-sdk";
 import type { Leg, Quote } from "./bindings/rfq.js";
-import type { KairosClient } from "./client.js";
+import { READ_SOURCE, type KairosClient } from "./client.js";
 import type { Signer } from "./signer.js";
 
 export type TakerSide = "buy" | "sell";
@@ -124,9 +124,7 @@ export async function submitFill(
     .clearOperations()
     .addOperation(Operation.invokeHostFunction({ func: mine.func, auth }))
     .build();
-  await tx.simulate();
-  const sent = await tx.signAndSend();
-  return BigInt(sent.result as bigint);
+  return BigInt(await client.submit(tx, { resimulate: true }));
 }
 
 /**
@@ -150,8 +148,9 @@ export async function makerSign(client: KairosClient, maker: Signer, json: strin
   const expected = client.rfq.spec.funcArgsToScVals("execute", { quote: quoteFromJson(quote), taker });
   if (!func.invokeContract.args[0].equals(expected[0])) throw new Error("transaction does not match the quote");
 
-  // Simulate the same call from the taker's account to learn what the maker must authorize.
-  const draft = new TransactionBuilder(new Account(taker, "0"), {
+  // Simulate the same call to learn what the maker must authorize. The source
+  // is not the taker, who may be a contract account and cannot be one.
+  const draft = new TransactionBuilder(new Account(READ_SOURCE, "0"), {
     fee: BASE_FEE,
     networkPassphrase: client.deployment.networkPassphrase,
   })

@@ -13,6 +13,7 @@
     "maker": "pnpm --filter @kairos/relay exec tsx src/bot.ts",
     "vault-bot": "pnpm --filter @kairos/relay exec tsx src/vault-bot.ts",
     "deploy:auction-vaults": "tsx scripts/deploy-auction-vaults.ts",
+    "enable:passkeys": "tsx scripts/enable-passkeys.ts",
     "dev": "pnpm --parallel --filter @kairos/relay --filter @kairos/web dev",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

@@ -7,6 +7,7 @@
  *   POST /rfq/quote         firm quote for 1–4 legs
  *   POST /rfq/sign          maker signs the taker's simulated fill
  *   POST /faucet            test USDC and underlyings
+ *   POST /sponsor           submits a smart wallet's signed call and pays the fee
  *   GET  /entries/:address  average entry price and realized P&L per series
  *
  * Background loops: snapshot (20s), fill indexer (15s), keeper (60s), book quoting (60s).
@@ -21,6 +22,8 @@ import { entries, indexFills, salesOf } from "./indexer.js";
 import { listLadders, pushMockPrices, settleExpired } from "./keeper.js";
 import { QuoteError, collectExpired, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
 import { getSnapshot, readAuctions, refreshSeries, refreshSnapshot } from "./market.js";
+import { sponsor } from "./sponsor.js";
+import { SponsorError } from "./sponsor-policy.js";
 
 const app = new Hono();
 app.use("*", cors());
@@ -79,6 +82,18 @@ app.post("/faucet", async (c) => {
   } catch (e) {
     if (e instanceof FaucetError) return c.json({ error: e.message, missing: e.missing }, e.status);
     return c.json({ error: (e as Error).message }, 500);
+  }
+});
+
+// The smart-account relayer protocol: `{ success, data }` or `{ success: false, error }`.
+app.post("/sponsor", async (c) => {
+  try {
+    const data = await sponsor(await c.req.json().catch(() => undefined));
+    return c.json({ success: true, data: { ...data, status: "confirmed" } });
+  } catch (e) {
+    const status = e instanceof SponsorError ? e.status : 500;
+    if (status === 500) log("sponsor", (e as Error).message);
+    return c.json({ success: false, error: (e as Error).message }, status);
   }
 });
 

@@ -37,7 +37,10 @@ export interface Deployment {
   assets: Record<string, AssetInfo>;
   underlyings: string[];
   vaults: VaultInfoConfig[];
-  accounts: { admin: string; keeper: string; maker: string; issuer: string };
+  /** `sponsor` pays for and submits smart-wallet transactions (the relay's `/sponsor`). */
+  accounts: { admin: string; keeper: string; maker: string; issuer: string; sponsor?: string };
+  /** Passkey smart wallets (OpenZeppelin smart accounts): the account code new wallets deploy, and the passkey verifier. */
+  passkey?: { walletWasmHash: string; webauthnVerifier: string };
   /** Contracts replaced by a redeploy; the relay drains its own orders from them. */
   retired?: { orderbook?: string[] };
 }

@@ -20,6 +20,14 @@ const WASM = resolve(ROOT, "target/wasm32v1-none/release");
 /** Reflector "external CEX/DEX" feed on testnet (SEP-40, 14 decimals, 5-min resolution). */
 const REFLECTOR = process.env.REFLECTOR_ORACLE ?? "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const UNDERLYINGS = ["XLM", "BTC", "ETH", "SOL", "XRP"] as const;
+/**
+ * Passkey wallets use the OpenZeppelin smart account (stellar-accounts v0.8.0)
+ * and its WebAuthn verifier, both already on testnet; see smart-account-kit.
+ */
+const PASSKEY = {
+  walletWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+  webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+};
 const fresh = process.argv.includes("--fresh");
 const forceMock = process.argv.includes("--mock-oracle");
 const ONE = 10_000_000n;
@@ -117,6 +125,8 @@ const maker = key("kairos-maker");
 // More accounts to rest book quotes on (the book caps open orders per account).
 const bookMakers = [2, 3, 4, 5].map((n) => key(`kairos-maker-${n}`));
 const alice = key("kairos-alice");
+// Pays the fees of passkey smart wallets (the relay's /sponsor).
+const sponsor = key("kairos-sponsor");
 // Extra friendbot accounts top the maker up with XLM (covered-call collateral and premium).
 for (let i = 0; i < 4; i++) {
   const donor = key(`kairos-donor-${i}`);
@@ -202,6 +212,8 @@ for (const u of UNDERLYINGS) {
 }
 invoke(core, admin.name, "set_lister", ["--lister", keeper.address, "--enabled", "true"]);
 invoke(core, admin.name, "set_guardian", ["--guardian", keeper.address]);
+// Passkey wallets are user accounts: index their positions like any account's.
+invoke(core, admin.name, "set_account_code", ["--wasm_hash", PASSKEY.walletWasmHash, "--enabled", "true"]);
 
 console.log("5/8 order book + RFQ");
 const orderbook = deploy("orderbook", ["--admin", admin.address, "--core", core]);
@@ -246,7 +258,8 @@ const deployment = {
   },
   underlyings: [...UNDERLYINGS],
   vaults,
-  accounts: { admin: admin.address, keeper: keeper.address, maker: maker.address, issuer: issuer.address },
+  accounts: { admin: admin.address, keeper: keeper.address, maker: maker.address, issuer: issuer.address, sponsor: sponsor.address },
+  passkey: PASSKEY,
 };
 mkdirSync(resolve(ROOT, "deployments"), { recursive: true });
 writeFileSync(resolve(ROOT, "deployments/testnet.json"), JSON.stringify(deployment, null, 2) + "\n");
@@ -259,6 +272,7 @@ ${bookMakers.map((m, i) => `MAKER${i + 2}_SECRET=${m.secret}`).join("\n")}
 ISSUER_SECRET=${issuer.secret}
 ADMIN_SECRET=${admin.secret}
 ALICE_SECRET=${alice.secret}
+SPONSOR_SECRET=${sponsor.secret}
 `,
 );
 

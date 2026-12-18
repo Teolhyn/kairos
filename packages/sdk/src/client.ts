@@ -10,11 +10,12 @@ import {
   BASE_FEE,
   Contract,
   Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
   scValToNative,
-  type xdr,
+  xdr,
 } from "@stellar/stellar-sdk";
 import type { AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import * as core from "./bindings/core.js";
@@ -23,7 +24,7 @@ import * as rfqB from "./bindings/rfq.js";
 import * as vaultB from "./bindings/vault.js";
 import type { Deployment } from "./config.js";
 import { parseError, type ContractName } from "./errors.js";
-import type { Signer } from "./signer.js";
+import { isSmartSigner, type AnySigner, type SmartSigner } from "./signer.js";
 import { toSeries, type Series } from "./types.js";
 
 export { Side, TimeInForce } from "./bindings/orderbook.js";
@@ -33,7 +34,7 @@ export type { VaultInfo, UserPosition, EpochResult, Round, Auction } from "./bin
 export type { Quote, Leg } from "./bindings/rfq.js";
 
 /** Read-only calls simulate from this well-known funded-or-not account. */
-const READ_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+export const READ_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 export class KairosClient {
   readonly server: rpc.Server;
@@ -44,7 +45,7 @@ export class KairosClient {
 
   constructor(
     readonly deployment: Deployment,
-    readonly signer?: Signer,
+    readonly signer?: AnySigner,
   ) {
     const allowHttp = deployment.rpcUrl.startsWith("http://");
     this.server = new rpc.Server(deployment.rpcUrl, { allowHttp });
@@ -57,19 +58,16 @@ export class KairosClient {
   /** Binding client options; writes need a signer. */
   opts(contractId: string) {
     const d = this.deployment;
-    return {
-      contractId,
-      networkPassphrase: d.networkPassphrase,
-      rpcUrl: d.rpcUrl,
-      allowHttp: d.rpcUrl.startsWith("http://"),
-      publicKey: this.signer?.address,
-      signTransaction: this.signer?.signTransaction,
-      signAuthEntry: this.signer?.signAuthEntry,
-    };
+    const base = { contractId, networkPassphrase: d.networkPassphrase, rpcUrl: d.rpcUrl, allowHttp: d.rpcUrl.startsWith("http://") };
+    const s = this.signer;
+    if (!s) return base;
+    // A smart wallet cannot be a source: simulate from the sponsor, which sends the transaction.
+    if (isSmartSigner(s)) return { ...base, publicKey: d.accounts.sponsor };
+    return { ...base, publicKey: s.address, signTransaction: s.signTransaction, signAuthEntry: s.signAuthEntry };
   }
 
   /** Same client, signing as someone else. */
-  withSigner(signer: Signer): KairosClient {
+  withSigner(signer: AnySigner): KairosClient {
     return new KairosClient(this.deployment, signer);
   }
 
@@ -96,39 +94,59 @@ export class KairosClient {
 
   /** Signs and submits a write; returns the contract's return value. */
   async send<T>(p: Promise<AssembledTransaction<T>>, contract: ContractName): Promise<T> {
-    if (!this.signer) throw new Error("connect a wallet first");
     try {
-      const tx = await p;
-      const sent = await tx.signAndSend();
-      try {
-        return unwrap(sent.result);
-      } catch (e) {
-        // The RPC occasionally reports SUCCESS without a return value; the
-        // transaction did land, so fetch it again and decode the value.
-        const res = sent.getTransactionResponse;
-        if (!(e instanceof TypeError) || !res || !sent.sendTransactionResponse) throw e;
-        if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
-          // The SDK reads a failed transaction's (absent) return value; say what happened instead.
-          throw new Error(`transaction failed on-chain (${sent.sendTransactionResponse.hash})`);
-        }
-        if (res.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw e;
-        for (let i = 0; i < 3; i++) {
-          const again = await this.server.getTransaction(sent.sendTransactionResponse.hash);
-          if (again.status === rpc.Api.GetTransactionStatus.SUCCESS && again.returnValue) {
-            return unwrap(tx.options.parseResultXdr(again.returnValue) as T);
-          }
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-        throw e;
-      }
+      return await this.submit(await p);
     } catch (e) {
       throw parseError(e, contract);
     }
   }
 
+  /**
+   * Signs and submits an assembled write; returns the contract's return value.
+   * `resimulate` is for a transaction whose authorization changed after it was
+   * simulated (an RFQ fill with the maker's signature spliced in).
+   */
+  async submit<T>(tx: AssembledTransaction<T>, { resimulate = false } = {}): Promise<T> {
+    const s = this.signer;
+    if (!s) throw new Error("connect a wallet first");
+    // The sponsor simulates again once every entry is signed, so a smart wallet never needs to.
+    if (isSmartSigner(s)) return this.submitSponsored(tx, s);
+    if (resimulate) await tx.simulate();
+    const sent = await tx.signAndSend();
+    try {
+      return unwrap(sent.result);
+    } catch (e) {
+      // The RPC occasionally reports SUCCESS without a return value; the
+      // transaction did land, so fetch it again and decode the value.
+      const res = sent.getTransactionResponse;
+      if (!(e instanceof TypeError) || !res || !sent.sendTransactionResponse) throw e;
+      if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
+        // The SDK reads a failed transaction's (absent) return value; say what happened instead.
+        throw new Error(`transaction failed on-chain (${sent.sendTransactionResponse.hash})`);
+      }
+      if (res.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw e;
+      for (let i = 0; i < 3; i++) {
+        const again = await this.server.getTransaction(sent.sendTransactionResponse.hash);
+        if (again.status === rpc.Api.GetTransactionStatus.SUCCESS && again.returnValue) {
+          return unwrap(tx.options.parseResultXdr(again.returnValue) as T);
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      throw e;
+    }
+  }
+
+  private async submitSponsored<T>(tx: AssembledTransaction<T>, s: SmartSigner): Promise<T> {
+    await s.authorize(tx as AssembledTransaction<unknown>);
+    const op = tx.built?.operations[0];
+    if (op?.type !== "invokeHostFunction") throw new Error("not a contract call");
+    const { returnValue } = await s.sponsor({ func: op.func.toXdr("base64"), auth: (op.auth ?? []).map((e) => e.toXdr("base64")) });
+    return unwrap(tx.options.parseResultXdr(returnValue ? xdr.ScVal.fromXdr(returnValue, "base64") : xdr.ScVal.scvVoid()) as T);
+  }
+
   /** Simulates an arbitrary contract call (used for token reads). */
   async simulate(contractId: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
-    const tx = new TransactionBuilder(new Account(this.signer?.address ?? READ_SOURCE, "0"), {
+    const tx = new TransactionBuilder(new Account(READ_SOURCE, "0"), {
       fee: BASE_FEE,
       networkPassphrase: this.deployment.networkPassphrase,
     })
@@ -306,6 +324,8 @@ export class KairosClient {
 
   /** Classic assets (USDC, BTC, ETH test tokens) the account still needs a trustline for. */
   async missingTrustlines(owner: string): Promise<string[]> {
+    // A contract account holds token balances directly; trustlines are for `G…` accounts.
+    if (StrKey.isValidContract(owner)) return [];
     const issued = Object.values(this.deployment.assets).filter((a) => !a.native && a.issuer);
     try {
       const account = await this.server.getAccountEntry(owner);
@@ -326,17 +346,18 @@ export class KairosClient {
 
   /** Adds trustlines for `codes` in one transaction signed by the connected wallet. */
   async addTrustlines(codes: string[]): Promise<void> {
-    if (!this.signer || codes.length === 0) return;
-    const account = await this.server.getAccount(this.signer.address);
+    const s = this.signer;
+    if (!s || isSmartSigner(s) || codes.length === 0) return;
+    const account = await this.server.getAccount(s.address);
     const b = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.deployment.networkPassphrase });
     for (const code of codes) {
       const a = this.deployment.assets[code];
       b.addOperation(Operation.changeTrust({ asset: new Asset(a.code, a.issuer!) }));
     }
     const tx = b.setTimeout(60).build();
-    const { signedTxXdr } = await this.signer.signTransaction(tx.toXDR(), {
+    const { signedTxXdr } = await s.signTransaction(tx.toXDR(), {
       networkPassphrase: this.deployment.networkPassphrase,
-      address: this.signer.address,
+      address: s.address,
     });
     const sent = await this.server.sendTransaction(TransactionBuilder.fromXDR(signedTxXdr, this.deployment.networkPassphrase));
     if (sent.status === "ERROR") throw parseError(JSON.stringify(sent.errorResult));
