@@ -1,11 +1,13 @@
 import { BookOpen, ChartCandlestick, Compass, Landmark, Wallet } from "lucide-react";
 import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { Account } from "@/components/Account";
+import { GettingStarted } from "@/components/GettingStarted";
 import { Logo } from "@/components/kit";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { deployment } from "@/lib/deployment";
 import { px } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
 import { StoreProvider, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import Directional from "@/pages/Directional";
@@ -23,12 +25,19 @@ const NAV = [
 /** Oracle spots for every underlying; scrolls sideways when space runs out. */
 function Spots({ className }: { className?: string }) {
   const { snapshot } = useStore();
+  const now = useNow(10_000);
+  // The relay refreshes every 20 s; a minute without an update means it is down.
+  const live = !!snapshot && now - snapshot.updatedAt / 1000 < 60;
   return (
     <div
       className={cn("scrollbar-none flex items-center gap-4 overflow-x-auto text-xs whitespace-nowrap", className)}
       aria-label="Oracle prices in USD"
       title="Oracle prices in USD"
     >
+      <span className="label flex items-center gap-1.5" title={live ? "Prices and books are live" : "The relay has not updated recently"}>
+        <span className={cn("size-1.5 rounded-full", live ? "bg-up" : "bg-down")} />
+        Testnet
+      </span>
       {deployment.underlyings.map((u) => (
         <span key={u} className="label">
           {u} <b className="num ml-1 font-normal text-foreground">{snapshot ? `$${px(snapshot.spots[u])}` : "–"}</b>
@@ -77,6 +86,7 @@ function Shell() {
       </header>
 
       <main className="mx-auto max-w-[1480px] px-3 pt-5 pb-28 sm:px-6 sm:pt-8 md:pb-12">
+        <GettingStarted />
         <Routes>
           <Route path="trade" element={<Trade />} />
           <Route path="directional" element={<Directional />} />

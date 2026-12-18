@@ -20,6 +20,8 @@ interface Store {
   balances: Record<string, bigint>;
   connect(how: ConnectHow): Promise<void>;
   disconnect(): void;
+  /** Adds any missing trustlines, then asks the faucet for test assets. */
+  fund(): Promise<void>;
   refresh(): void;
   /** Runs a chain action with pending / success / error toasts. Returns undefined on failure. */
   act<T>(label: string, fn: () => Promise<T>, success?: (r: T) => string): Promise<T | undefined>;
@@ -121,7 +123,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const value: Store = { wallet, client, snapshot, balances, connect, disconnect, refresh, act, notify, tick };
+  const fund = useCallback(async () => {
+    if (!wallet) return;
+    await act(
+      "Getting test funds",
+      async () => {
+        const missing = await client.missingTrustlines(wallet.address);
+        if (missing.length) await client.addTrustlines(missing);
+        return relay.faucet(wallet.address);
+      },
+      ({ amounts }) => `Sent ${Object.entries(amounts).map(([code, n]) => `${Number(n).toLocaleString()} ${code}`).join(", ")}`,
+    );
+  }, [wallet, client, act]);
+
+  const value: Store = { wallet, client, snapshot, balances, connect, disconnect, fund, refresh, act, notify, tick };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

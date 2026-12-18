@@ -1,5 +1,5 @@
-import { Droplets, ExternalLink, Fingerprint, LogOut, Plus, Wallet } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Droplets, ExternalLink, Fingerprint, LogOut, Wallet } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,18 +12,11 @@ import {
 import { deployment, explorer } from "@/lib/deployment";
 import { short } from "@/lib/format";
 import { passkeysEnabled } from "@/lib/passkey";
-import { relay } from "@/lib/relay";
 import { bal, useStore } from "@/lib/store";
 
-/** Wallet button + menu: balances, trustlines, faucet, disconnect. */
+/** Wallet button + menu: balances, faucet, disconnect. */
 export function Account() {
-  const { wallet, connect, disconnect, balances, client, act, tick } = useStore();
-  const [missing, setMissing] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!wallet) return;
-    client.missingTrustlines(wallet.address).then(setMissing).catch(() => undefined);
-  }, [wallet, client, tick]);
+  const { wallet, connect, disconnect, balances, fund } = useStore();
 
   if (!wallet) {
     return (
@@ -51,9 +44,6 @@ export function Account() {
     );
   }
 
-  const trust = () => act("Add trustlines", () => client.addTrustlines(missing));
-  const drip = () => act("Faucet", () => relay.faucet(wallet.address), () => "Test funds sent");
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -73,18 +63,12 @@ export function Account() {
           ))}
         </div>
         <DropdownMenuSeparator />
-        {missing.length > 0 ? (
-          <DropdownMenuItem onSelect={trust}>
-            <Plus /> Add trustlines <span className="ml-auto text-xs text-muted-foreground">{missing.join(", ")}</span>
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem onSelect={drip}>
-            <Droplets /> Get test funds{" "}
-            <span className="ml-auto text-xs text-muted-foreground">{wallet.kind === "passkey" ? "USDC and XLM" : "USDC, BTC, ETH…"}</span>
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem onSelect={() => void fund()}>
+          <Droplets /> Get test funds{" "}
+          <span className="ml-auto text-xs text-muted-foreground">{wallet.kind === "passkey" ? "USDC and XLM" : "USDC, BTC, ETH…"}</span>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <a href={explorer("account", wallet.address)} target="_blank" rel="noreferrer">
+          <a href={explorer(wallet.kind === "passkey" ? "contract" : "account", wallet.address)} target="_blank" rel="noreferrer">
             <ExternalLink /> View on explorer
           </a>
         </DropdownMenuItem>
