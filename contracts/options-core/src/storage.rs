@@ -3,7 +3,7 @@ use kairos_shared::{
     ttl::{INSTANCE_BUMP, INSTANCE_THRESHOLD, PERSISTENT_BUMP, PERSISTENT_THRESHOLD},
     types::{FeeConfig, Series, Settlement},
 };
-use soroban_sdk::{contracttype, Address, Executable, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, BytesN, Executable, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 
 use crate::types::{Holding, PriceSource, SeriesKey, SeriesTotals, UnderlyingConfig};
 
@@ -38,6 +38,8 @@ pub enum DataKey {
     SeriesPriceSource(u32),
     Holding(u32, Address),
     Positions(Address),
+    /// Contract code whose instances are user accounts (smart wallets) and get a position index.
+    AccountCode(BytesN<32>),
     // legacy (series below `HoldingsFrom`)
     Long(u32, Address),
     Short(u32, Address),
@@ -291,18 +293,35 @@ pub fn position_ids(env: &Env, who: &Address) -> Vec<u32> {
     get_p(env, &DataKey::Positions(who.clone())).unwrap_or(Vec::new(env))
 }
 
-/// Whether `who` gets a position index. Wasm contracts don't: those that
-/// hold options (the order book's escrow, vaults) track their own series, and
-/// a shared index they all write would grow under concurrent transactions,
+/// Whether `who` gets a position index. Contracts that hold options for many
+/// users (the order book's escrow, vaults) don't: they track their own series,
+/// and a shared index they all write would grow under concurrent transactions,
 /// so a transaction simulated just before another lands would run out of the
-/// write bytes it reserved.
-fn indexed(who: &Address) -> bool {
-    !matches!(who.executable(), Some(Executable::Wasm(_)))
+/// write bytes it reserved. A smart wallet is one user's account, so contracts
+/// running admin-approved account code are indexed like any account.
+fn indexed(env: &Env, who: &Address) -> bool {
+    match who.executable() {
+        Some(Executable::Wasm(hash)) => is_account_code(env, &hash),
+        _ => true,
+    }
+}
+
+pub fn is_account_code(env: &Env, hash: &BytesN<32>) -> bool {
+    get_p(env, &DataKey::AccountCode(hash.clone())).unwrap_or(false)
+}
+
+pub fn set_account_code(env: &Env, hash: &BytesN<32>, enabled: bool) {
+    let key = DataKey::AccountCode(hash.clone());
+    if enabled {
+        set_p(env, &key, &true);
+    } else {
+        env.storage().persistent().remove(&key);
+    }
 }
 
 /// Adds `id` to the account's index (best effort, bounded).
 pub fn index_position(env: &Env, who: &Address, id: u32) {
-    if !indexed(who) {
+    if !indexed(env, who) {
         return;
     }
     let mut ids = position_ids(env, who);
@@ -315,7 +334,7 @@ pub fn index_position(env: &Env, who: &Address, id: u32) {
 
 /// Removes `id` from the index once the account holds nothing in it.
 pub fn unindex_if_empty(env: &Env, who: &Address, id: u32) {
-    if !indexed(who) {
+    if !indexed(env, who) {
         return;
     }
     let h = holding(env, id, who);
