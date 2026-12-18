@@ -15,9 +15,8 @@
  * It uses its own key (created and funded on testnet), no relay keys.
  * See docs/VAULT-BOT.md.
  */
-import { KairosClient, OptionKind, VaultGuard, keypairSigner, toNumber, type Series } from "@kairos/sdk";
+import { KairosClient, KairosError, OptionKind, VaultGuard, keypairSigner, roundCandidates, toNumber, type Series } from "@kairos/sdk";
 import { loadConfig, loadDeployment, loadKey, setupAccount, sleep } from "./account-setup.js";
-import { pickSeries } from "./schedule.js";
 
 export interface VaultBotConfig {
   /** Deployment: `deployments/<network>.json`, or a path to such a file. */
@@ -88,24 +87,23 @@ async function main() {
         minTte: Number(p.min_expiry_secs) + Number(p.auction_secs),
         maxTte: Number(p.max_expiry_secs),
       };
-      const s = pickSeries(await listed(), v.underlying, kind, spot, rules, now);
-      if (!s) {
-        const note = `no listed series fits (spot ${spot})`;
-        if (idleNote.get(v.id) !== note) log(`${v.name}: ${note}; waiting for listings`);
-        idleNote.set(v.id, note);
-        return;
-      }
-      const r = await client.vaultStart(v.id, s.id).catch((e: Error) => {
-        if (!/#22\b/.test(e.message)) throw e;
-        const note = "the oracle's recent history is too thin to measure volatility";
-        if (idleNote.get(v.id) !== note) log(`${v.name}: ${note}; retrying`);
+      const candidates = roundCandidates(await listed(), v.underlying, kind, spot, rules, now);
+      const idle = (note: string) => {
+        if (idleNote.get(v.id) !== note) log(`${v.name}: ${note}; waiting`);
         idleNote.set(v.id, note);
         return null;
+      };
+      if (candidates.length === 0) return void idle(`no listed series fits (spot ${spot})`);
+      const r = await client.vaultStart(v.id, candidates.map((s) => s.id)).catch((e: unknown) => {
+        if (!(e instanceof KairosError && e.contract === "vault")) throw e;
+        if (e.code === 22) return idle("the oracle's recent history is too thin to measure volatility");
+        if (e.code === 23) return idle(`every listed series is worth too little to sell (spot ${spot})`);
+        throw e;
       });
       if (!r) return;
       idleNote.delete(v.id);
       log(
-        `${v.name}: started round ${r.index} on series ${s.id} (strike ${toNumber(s.strike)}), ${toNumber(BigInt(r.size))} options, ` +
+        `${v.name}: started round ${r.index} on series ${r.series_id} (strike ${toNumber(BigInt(r.strike))}), ${toNumber(BigInt(r.size))} options, ` +
           `value ${toNumber(BigInt(r.value))} ${v.asset} at ${(r.vol_bps / 100).toFixed(1)}% vol`,
       );
       return;

@@ -7,8 +7,8 @@
  * starting from just below the money upwards, and the mirror-image bear put
  * spreads, so a directional view has several ranges to choose from.
  *
- * Vault rounds (`pickSeries`, from the SDK): the soonest expiry the vault accepts, at the
- * strike closest to the money that is still far enough out of it.
+ * Vault rounds (`roundCandidates`, from the SDK): sooner expiries first, then strikes
+ * closer to the money that are still far enough out of it.
  */
 import { OptionKind } from "@kairos/sdk";
 
@@ -37,11 +37,14 @@ export function upcomingExpiries(now: number, count = 2, minLead = 2 * 3600): nu
   return [...out].sort((a, b) => a - b);
 }
 
-/** Rounds `x` up to 1, 2, 2.5 or 5 × 10^n. */
+/**
+ * The 1, 2, 2.5 or 5 × 10^n nearest `x` (by ratio). Rounding up instead would
+ * nearly double some steps: XLM's 5% of 0.116 would become 0.01, 8.6% apart.
+ */
 export function niceStep(x: number): number {
   const p = 10 ** Math.floor(Math.log10(x));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= x) return m * p;
-  return 10 * p;
+  const steps = [1, 2, 2.5, 5, 10].map((m) => m * p);
+  return steps.reduce((best, s) => (Math.abs(Math.log(s / x)) < Math.abs(Math.log(best / x)) ? s : best));
 }
 
 const toFixed7 = (x: number) => BigInt(Math.round(x * 1e7));
@@ -89,4 +92,4 @@ export function specKey(s: { underlying: string; kind: OptionKind; strike: bigin
 }
 
 // Shared with the web app's "Start round" button.
-export { pickSeries, type RoundRules } from "@kairos/sdk";
+export { roundCandidates, type RoundRules } from "@kairos/sdk";

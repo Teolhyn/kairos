@@ -8,6 +8,7 @@ use soroban_sdk::{panic_with_error, Env};
 
 use crate::{
     errors::Error,
+    helpers::auction,
     types::{VaultConfig, VaultParams},
 };
 
@@ -23,6 +24,10 @@ pub const VOL_MULT_BPS: (u32, u32) = (5_000, 30_000);
 pub const MAX_VOL_BPS: u32 = 50_000;
 /// Most oracle records read at once (Reflector's limit).
 pub const MAX_VOL_RECORDS: u32 = 20;
+/// Least a round's option may be worth at the start, in bps of its collateral
+/// (0.01%: about 3.7% a year from daily rounds). Below it the strike is so far
+/// out of the money that the round would pay depositors nothing.
+pub const MIN_VALUE_BPS: i128 = 1;
 
 /// Whether `strike` is at least `otm_bps` out of the money at `spot`.
 pub fn is_otm(kind: OptionKind, strike: i128, spot: i128, otm_bps: u32) -> bool {
@@ -61,6 +66,14 @@ pub fn check_series(env: &Env, cfg: &VaultConfig, p: &VaultParams, s: &Series, s
     }
     if !is_otm(cfg.kind, s.strike, spot, p.min_otm_bps) || !within(cfg.kind, s.strike, spot, p.max_otm_bps) {
         panic_with_error!(env, Error::NotOutOfTheMoney);
+    }
+}
+
+/// A round must sell an option worth at least `MIN_VALUE_BPS` of its collateral.
+pub fn check_value(env: &Env, kind: OptionKind, strike: i128, value: i128) {
+    let collateral = auction::collateral_per_option(kind, strike);
+    if value.saturating_mul(BPS) < collateral.saturating_mul(MIN_VALUE_BPS) {
+        panic_with_error!(env, Error::ValueTooLow);
     }
 }
 

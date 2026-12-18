@@ -1,6 +1,6 @@
 import { OptionKind } from "@kairos/sdk";
 import { describe, expect, it } from "vitest";
-import { niceStep, pickSeries, specsFor, strikeLadder, upcomingExpiries } from "../src/schedule.js";
+import { niceStep, roundCandidates, specsFor, strikeLadder, upcomingExpiries } from "../src/schedule.js";
 
 describe("schedule", () => {
   it("lists two dailies and the next Friday at 08:00 UTC", () => {
@@ -16,11 +16,12 @@ describe("schedule", () => {
 
   it("uses nice strike grids", () => {
     expect(niceStep(2344)).toBe(2500);
-    expect(niceStep(0.006)).toBe(0.01);
+    expect(niceStep(0.006)).toBe(0.005);
     expect(niceStep(72.7)).toBe(100);
     expect(strikeLadder(46_884)).toEqual([40_000, 42_500, 45_000, 47_500, 50_000, 52_500, 55_000]);
-    expect(strikeLadder(0.1217)).toEqual([0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15]);
-    expect(strikeLadder(55.64, 1)).toEqual([50, 55, 60]);
+    // XLM: 5% of spot is 0.006, so strikes go 0.005 apart, not 0.01.
+    expect(strikeLadder(0.1217)).toEqual([0.105, 0.11, 0.115, 0.12, 0.125, 0.13, 0.135]);
+    expect(strikeLadder(55.64, 1)).toEqual([52.5, 55, 57.5]);
   });
 
   it("builds calls, puts and a range of spreads per expiry", () => {
@@ -40,7 +41,7 @@ describe("schedule", () => {
   });
 });
 
-describe("pickSeries", () => {
+describe("roundCandidates", () => {
   const now = 1_000_000;
   const day = 86_400;
   const mk = (id: number, kind: OptionKind, strike: number, expiry: number, strike2 = 0) => ({
@@ -62,14 +63,16 @@ describe("pickSeries", () => {
     mk(7, OptionKind.CallSpread, 0.26, now + day, 0.27),
     mk(8, OptionKind.Call, 0.262, now + 2 * day),
   ];
-  it("takes the soonest expiry, then the strike closest to the money", () => {
-    expect(pickSeries(series, "XLM", OptionKind.Call, 0.25, rules, now)?.id).toBe(1);
-    expect(pickSeries(series, "XLM", OptionKind.Put, 0.25, rules, now)?.id).toBe(6);
+  const ids = (underlying: string, kind: OptionKind.Call | OptionKind.Put, spot: number) =>
+    roundCandidates(series, underlying, kind, spot, rules, now).map((s) => s.id);
+  it("orders sooner expiries first, then strikes closer to the money", () => {
+    expect(ids("XLM", OptionKind.Call, 0.25)).toEqual([1, 2, 8]);
+    expect(ids("XLM", OptionKind.Put, 0.25)).toEqual([6]);
   });
   it("respects the band and the time window", () => {
-    // Spot 0.2535: series 1 is only 2.6% OTM, so the 8% strike is next.
-    expect(pickSeries(series, "XLM", OptionKind.Call, 0.2535, rules, now)?.id).toBe(2);
-    expect(pickSeries(series, "XLM", OptionKind.Call, 0.1, rules, now)).toBeUndefined();
-    expect(pickSeries(series, "ETH", OptionKind.Call, 0.25, rules, now)).toBeUndefined();
+    // Spot 0.2535: series 1 is only 2.6% OTM.
+    expect(ids("XLM", OptionKind.Call, 0.2535)).toEqual([2, 8]);
+    expect(ids("XLM", OptionKind.Call, 0.1)).toEqual([]);
+    expect(ids("ETH", OptionKind.Call, 0.25)).toEqual([]);
   });
 });

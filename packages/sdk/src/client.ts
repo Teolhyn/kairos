@@ -22,9 +22,12 @@ import * as book from "./bindings/orderbook.js";
 import * as rfqB from "./bindings/rfq.js";
 import * as vaultB from "./bindings/vault.js";
 import type { Deployment } from "./config.js";
-import { parseError, type ContractName } from "./errors.js";
+import { KairosError, parseError, type ContractName } from "./errors.js";
 import type { Signer } from "./signer.js";
 import { toSeries, type Series } from "./types.js";
+
+/** Vault error: the option is worth too little to sell. */
+const VAULT_VALUE_TOO_LOW = 23;
 
 export { Side, TimeInForce } from "./bindings/orderbook.js";
 export type { Order, Level, Top, PlaceResult, SeriesStats, VenueStats } from "./bindings/orderbook.js";
@@ -279,9 +282,19 @@ export class KairosClient {
     return this.send(this.vault(id).cancel_deposit({ user: this.me() }), "vault");
   }
 
-  /** Opens a round on `seriesId` (anyone may, while the vault is idle). */
-  vaultStart(id: string, seriesId: number) {
-    return this.send(this.vault(id).start_round({ caller: this.me(), series_id: seriesId }), "vault");
+  /**
+   * Opens a round (anyone may, while the vault is idle) on the first of
+   * `seriesIds`, best first, whose option is worth selling.
+   */
+  async vaultStart(id: string, seriesIds: number[]) {
+    for (const seriesId of seriesIds) {
+      try {
+        return await this.send(this.vault(id).start_round({ caller: this.me(), series_id: seriesId }), "vault");
+      } catch (e) {
+        if (!(e instanceof KairosError && e.contract === "vault" && e.code === VAULT_VALUE_TOO_LOW)) throw e;
+      }
+    }
+    throw new KairosError("no listed option is worth selling yet", VAULT_VALUE_TOO_LOW, "vault");
   }
 
   /**
