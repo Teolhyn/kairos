@@ -17,8 +17,10 @@ To use the same wallet on another device, choose **Use my passkey**. Your passke
 
 Open the account menu and choose **Get test funds**.
 
-- A passkey wallet gets 25,000 USDC and about 10,000 XLM.
-- A browser wallet gets USDC, BTC, ETH, SOL and XRP. Kairos first adds the trustlines it needs, which you approve once.
+Both get 25,000 USDC plus BTC, ETH, SOL and XRP.
+
+- A passkey wallet also gets about 10,000 XLM. It takes about half a minute.
+- A browser wallet first needs trustlines for these assets. Kairos adds them, and you approve that once.
 
 You can ask once an hour.
 

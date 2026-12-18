@@ -9,7 +9,7 @@ An options venue on Stellar where every step happens on-chain: an order book, re
 ## Try it in a minute
 
 1. Open the app and choose **Create a passkey wallet**. Confirm with Face ID, Touch ID or a security key.
-2. Click **Get test funds**. The wallet receives test USDC and XLM. It needs no trustlines and no XLM for fees, because Kairos pays them.
+2. Click **Get test funds**. The wallet receives test USDC, XLM, BTC, ETH, SOL and XRP. It needs no trustlines and no XLM for fees, because Kairos pays them.
 3. Buy a call on **Trade**, or pick **Up** or **Down** on **Directional**.
 4. Find the position in **Portfolio**. It shows the value now, your P&L and what selling would return.
 

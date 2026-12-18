@@ -65,7 +65,7 @@ export function Account() {
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void fund()}>
           <Droplets /> Get test funds{" "}
-          <span className="ml-auto text-xs text-muted-foreground">{wallet.kind === "passkey" ? "USDC and XLM" : "USDC, BTC, ETH…"}</span>
+          <span className="ml-auto text-xs text-muted-foreground">USDC, BTC, ETH…</span>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a href={explorer(wallet.kind === "passkey" ? "contract" : "account", wallet.address)} target="_blank" rel="noreferrer">

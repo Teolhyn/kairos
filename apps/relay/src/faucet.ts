@@ -4,9 +4,10 @@
  * - An account (`G…`) gets test USDC and underlyings from the issuer in one
  *   payment transaction; its XLM comes from friendbot.
  * - A smart wallet (`C…`) holds token balances directly, without trustlines,
- *   and is paid through the token contracts. Each contract call is its own
- *   transaction, so it gets what trading needs: USDC from the issuer, and XLM
- *   that a fresh friendbot account passes on.
+ *   and is paid through the token contracts: the same assets from the issuer,
+ *   and XLM that a fresh friendbot account passes on. A transaction holds one
+ *   contract call and an account has one transaction in flight, so the
+ *   issuer's transfers go one after another, alongside the XLM.
  */
 import { Address, Asset, Keypair, Operation, StrKey, TransactionBuilder, nativeToScVal } from "@stellar/stellar-sdk";
 import { invokeWithAuth, toUnits } from "@kairos/sdk";
@@ -65,12 +66,15 @@ async function dripAccount(address: string) {
 }
 
 async function dripContract(address: string) {
-  const usdc = DRIP.USDC;
   await Promise.all([
-    issuerLock.run(() => transfer(keys.issuer, deployment.assets.USDC.contract, address, usdc)),
+    issuerLock.run(async () => {
+      for (const [code, amount] of Object.entries(DRIP)) {
+        await transfer(keys.issuer, deployment.assets[code].contract, address, amount);
+      }
+    }),
     friendbotAccount().then((donor) => transfer(donor, deployment.assets.XLM.contract, address, WALLET_XLM)),
   ]);
-  return { USDC: usdc, XLM: WALLET_XLM };
+  return { ...DRIP, XLM: WALLET_XLM };
 }
 
 /** A token `transfer` from `from`, which signs as the transaction's source. */
