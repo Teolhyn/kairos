@@ -62,17 +62,17 @@ Not done yet:
 
 All addresses are in [`deployments/testnet.json`](deployments/testnet.json).
 
-```
-            ┌──────────────┐     ┌──────────────┐     ┌──────────────────────┐
-  traders → │  orderbook   │     │     rfq      │ ←── │ maker signs exact    │
-            │  CLOB / tick │     │ signed quotes│     │ quote (Soroban auth) │
-            └──────┬───────┘     └──────┬───────┘     └──────────────────────┘
-                   │ write / transfer   │ write / transfer
-            ┌──────▼────────────────────▼───────┐        ┌──────────────────┐
-  vaults ─→ │            options-core           │ ─────→ │ Reflector SEP-40 │
-  (Dutch    │ series · longs/shorts · collateral│ price  └──────────────────┘
-   auction) │ settlement · redeem · fee schedule│ ─────→ treasury (fees)
-            └───────────────────────────────────┘
+```mermaid
+flowchart LR
+  traders([traders]) --> orderbook["<b>orderbook</b><br/>CLOB / tick"]
+  traders --> rfq["<b>rfq</b><br/>signed quotes"]
+  maker([maker]) -- "signs the exact quote<br/>(Soroban auth)" --> rfq
+  vaults(["<b>vaults</b><br/>Dutch auction"]) --> core
+  orderbook -- "write / transfer" --> core
+  rfq -- "write / transfer" --> core
+  core["<b>options-core</b><br/>series · longs/shorts · collateral<br/>settlement · redeem · fee schedule"]
+  core -- price --> oracle[("Reflector SEP-40")]
+  core -- fees --> treasury[(treasury)]
 ```
 
 ## Repository
