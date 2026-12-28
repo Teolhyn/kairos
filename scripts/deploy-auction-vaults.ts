@@ -21,6 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { VAULT_PARAMS } from "./vault-params.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CONFIG_DIR = process.env.STELLAR_KEYS_DIR ?? resolve(ROOT, ".stellar-keys");
@@ -43,30 +44,6 @@ function stellar(args: string[]): string {
   return execFileSync("stellar", full, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-/**
- * Round rules for testnet. The vault values its option on-chain
- * (Black-Scholes on volatility it measures from the oracle's last 20 records,
- * times 1.1, clamped to 30–200%) and auctions it from 1.3× that value down to
- * 0.6× over an hour.
- */
-const params = {
-  min_otm_bps: 300,
-  max_otm_bps: 1_500,
-  min_expiry_secs: 3_600,
-  max_expiry_secs: 8 * 86_400,
-  start_mult_bps: 13_000,
-  floor_mult_bps: 6_000,
-  vol_mult_bps: 11_000,
-  min_vol_bps: 3_000,
-  max_vol_bps: 20_000,
-  vol_records: 20,
-  min_vol_samples: 10,
-  auction_secs: 3_600,
-  max_spot_move_bps: 150,
-  min_fill_bps: 100,
-  deposit_cap: (100_000_000n * ONE).toString(),
-};
-
 const specs = [
   { name: "XLM Covered Call", underlying: "XLM", kind: 0, strategy: "call", asset: "XLM" },
   { name: "ETH Covered Call", underlying: "ETH", kind: 0, strategy: "call", asset: "ETH" },
@@ -80,7 +57,7 @@ const vaults = specs.map((s) => {
     "contract", "deploy", "--wasm", WASM, "--source-account", "kairos-admin", "--network", NETWORK,
     "--",
     "--admin", admin, "--core", base.contracts.core, "--name", s.name, "--underlying", s.underlying,
-    "--kind", String(s.kind), "--asset", base.assets[s.asset].contract, "--params", JSON.stringify(params),
+    "--kind", String(s.kind), "--asset", base.assets[s.asset].contract, "--params", JSON.stringify(VAULT_PARAMS),
   ]);
   console.log(`  ${s.name}: ${id}`);
   return { id, name: s.name, underlying: s.underlying, strategy: s.strategy, asset: s.asset };

@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.18.0",
   "scripts": {
+    "kairos": "tsx scripts/kairos/index.ts",
     "build:contracts": "stellar contract build",
     "test:contracts": "cargo test --workspace",
     "lint:contracts": "cargo clippy --workspace --all-targets -- -D warnings",
@@ -15,6 +16,7 @@
     "deploy:auction-vaults": "tsx scripts/deploy-auction-vaults.ts",
     "enable:passkeys": "tsx scripts/enable-passkeys.ts",
     "dev": "pnpm --parallel --filter @kairos/relay --filter @kairos/web dev",
+    "dev:all": "pnpm --parallel --no-bail --filter @kairos/relay --filter @kairos/web run \"/^(dev|vault-bot)$/\"",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
   },

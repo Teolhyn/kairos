@@ -93,7 +93,24 @@ flowchart LR
 
 ## Quickstart
 
-**Requirements:** Rust with the `wasm32v1-none` target, the `stellar` CLI, Node 22 or later, and pnpm.
+```sh
+pnpm kairos
+```
+
+That is the only command you need, even on a fresh clone. It installs the dependencies, asks what you want to do, and suggests a default for every answer:
+
+| Choice | What you get | Needs |
+|---|---|---|
+| **Try the app** | The web app on your computer, on the live testnet venue | Node 22 or later, pnpm |
+| **Deploy my own venue** | Everything fresh on testnet: your own contracts, seeded vaults, relay, market maker, vault bot and web app. It generates and funds the keys, or takes yours | Also Rust and the `stellar` CLI |
+| **Run a market maker** | A bot that quotes the order book from your own account | Node 22 or later, pnpm |
+| **Connect the deployment in this repo** | Its relay and web app, if you hold its keys | Node 22 or later, pnpm |
+
+It shows its plan before it changes anything, and backs up an existing `.env`. `pnpm kairos --dry-run` only shows the plan, and `--help` lists the other options.
+
+### Step by step
+
+The same steps as separate commands. They need Rust with the `wasm32v1-none` target, the `stellar` CLI, Node 22 or later, and pnpm.
 
 ```sh
 pnpm install
@@ -103,7 +120,9 @@ pnpm build:contracts       # wasm
 pnpm bindings              # regenerate packages/sdk/src/bindings
 
 pnpm setup:testnet         # keys, test assets, deploy and wire everything
-pnpm dev                   # relay on :8790 and web on :5173
+pnpm dev:all               # relay with its market maker on :8790, vault bot, web on :5173
+pnpm dev                   # the same without the vault bot
+pnpm vault-bot             # starts and settles vault rounds, see docs/VAULT-BOT.md
 pnpm e2e:testnet           # book trade, RFQ fill, vault auction buy, Reflector settlement, smart wallet
 pnpm maker                 # your own market maker: one config file, see docs/MARKET-MAKING.md
 ```
@@ -111,7 +130,7 @@ pnpm maker                 # your own market maker: one config file, see docs/MA
 `pnpm setup:testnet` writes two files:
 
 - `deployments/testnet.json`: public contract ids.
-- `.env`: testnet secrets for the keeper, maker, issuer, fee sponsor and a demo user. It is gitignored.
+- `.env`: testnet secrets for the keeper, maker, issuer, fee sponsor and a demo user. It is gitignored. Other settings in it, such as `PORT` and `DOMAIN`, are kept.
 
 Use `--mock-oracle` to deploy without Reflector. In that mode the keeper pushes prices itself.
 
