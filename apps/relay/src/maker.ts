@@ -114,7 +114,7 @@ const desks: { m: BookMaker; q: BookQuoter }[] = bookMakers.map((m, i) => {
 export async function quoteBook() {
   // The book refuses to rest orders worth less than this (USDC).
   const minNotional = toNumber(BigInt(await reader.read(reader.book.min_notional(), "orderbook")));
-  await Promise.all(desks.filter((d) => d.q.cfg.underlyings.length).map(({ m, q }) => m.lock.run(() => q.pass(minNotional))));
+  await Promise.all(desks.filter((d) => d.q.cfg.underlyings.length).map(({ m, q }) => m.lock.run(() => q.turn(minNotional))));
 }
 
 /**
@@ -139,9 +139,4 @@ export async function drainRetiredBooks() {
       ),
     );
   }
-}
-
-/** Recycles collateral: redeems and settles every maker's expired positions. */
-export async function collectExpired() {
-  await Promise.all(desks.map(({ m, q }) => m.lock.run(() => q.collect())));
 }

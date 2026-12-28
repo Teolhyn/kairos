@@ -21,7 +21,7 @@ import { PORT, deployment, log, reader, sleep } from "./env.js";
 import { FaucetError, drip } from "./faucet.js";
 import { entries, indexFills, salesOf } from "./indexer.js";
 import { listLadders, pushMockPrices, settleExpired } from "./keeper.js";
-import { QuoteError, collectExpired, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
+import { QuoteError, drainRetiredBooks, quote, quoteBook, sign } from "./maker.js";
 import { getSnapshot, readAuctions, refreshSeries, refreshSnapshot } from "./market.js";
 import { sponsor } from "./sponsor.js";
 import { lookup } from "./wallets.js";
@@ -143,8 +143,5 @@ if (!disabled.has("keeper")) {
 }
 if (!disabled.has("maker")) {
   await drainRetiredBooks().catch((e) => log("maker", `draining retired books failed: ${e.message}`));
-  void loop("maker", 60_000, async () => {
-    await quoteBook();
-    await collectExpired();
-  });
+  void loop("maker", 60_000, quoteBook);
 }
