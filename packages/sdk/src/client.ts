@@ -39,6 +39,16 @@ export type { Quote, Leg } from "./bindings/rfq.js";
 /** Read-only calls simulate from this well-known funded-or-not account. */
 export const READ_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
+/** The network asks more for a transaction than `KairosClient.maxFee` allows. Nothing was sent. */
+export class FeeTooHighError extends Error {
+  constructor(
+    readonly fee: number,
+    readonly maxFee: number,
+  ) {
+    super(`fee of ${fee.toFixed(2)} XLM is above the ${maxFee} XLM limit; not sent`);
+  }
+}
+
 export class KairosClient {
   readonly server: rpc.Server;
   readonly core: core.Client;
@@ -68,6 +78,12 @@ export class KairosClient {
     if (isSmartSigner(s)) return { ...base, publicKey: d.accounts.sponsor };
     return { ...base, publicKey: s.address, signTransaction: s.signTransaction, signAuthEntry: s.signAuthEntry };
   }
+
+  /**
+   * Most XLM one transaction may cost; dearer ones are not sent. Unset means no
+   * limit. Bots need one: network prices can rise several hundredfold for hours.
+   */
+  maxFee?: number;
 
   /** Same client, signing as someone else. */
   withSigner(signer: AnySigner): KairosClient {
@@ -115,6 +131,8 @@ export class KairosClient {
     // The sponsor simulates again once every entry is signed, so a smart wallet never needs to.
     if (isSmartSigner(s)) return this.submitSponsored(tx, s);
     if (resimulate) await tx.simulate();
+    const fee = Number(tx.built?.fee ?? 0) / 1e7;
+    if (this.maxFee !== undefined && fee > this.maxFee) throw new FeeTooHighError(fee, this.maxFee);
     const sent = await tx.signAndSend();
     try {
       return unwrap(sent.result);

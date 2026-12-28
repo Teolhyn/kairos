@@ -72,7 +72,7 @@ export async function setupAccount(client: KairosClient, d: Deployment, address:
     await client.addTrustlines(missing);
   }
   const usdc = await balance(client, d.assets.USDC.contract, address);
-  const faucet = d.faucetUrl ?? d.relayUrl;
+  const faucet = process.env.FAUCET_URL ?? d.faucetUrl ?? d.relayUrl;
   if (usdc < 1_000 && faucet) {
     log("asking the faucet for test assets…");
     const res = await fetch(`${faucet}/faucet`, {

@@ -10,7 +10,7 @@ test_snapshots/
 .DS_Store
 apps/relay/data/
 maker.config.json
-.kairos-maker-key
+.kairos-maker-key*
 vault-bot.config.json
 .kairos-vault-bot-key
 .claude/

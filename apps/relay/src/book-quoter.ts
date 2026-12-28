@@ -11,6 +11,7 @@
  * - pulls quotes on options that became too cheap to rest.
  */
 import { OptionKind, Side, TimeInForce, makeMarket, toNumber, type KairosClient, type Series } from "@kairos/sdk";
+import { MAX_FEE_XLM, canLockXlm, ensureGas, xlmBalance } from "./gas.js";
 
 /** The book's cap is 50 open orders per account; keep a little headroom. */
 export const ORDER_BUDGET = 48;
@@ -76,7 +77,9 @@ export class BookQuoter {
     readonly cfg: QuoterConfig,
     private readonly market: MarketData,
     private readonly log: (msg: string) => void,
-  ) {}
+  ) {
+    client.maxFee = MAX_FEE_XLM;
+  }
 
   /** Series quoted per underlying after the per-account order cap. */
   get perUnderlying(): number {
@@ -186,7 +189,10 @@ export class BookQuoter {
           const res = await this.client.placeOrder(s.id, Side.Buy, toFixed7(bid), size, TimeInForce.PostOnly);
           Object.assign(r, { bidId: BigInt(res.order_id), bid });
         }
-        if (redoAsk && askFree && wantAsk && (r.bid === undefined || ask > r.bid)) {
+        // An XLM call locks XLM: leave enough of it for fees.
+        const locksXlm = s.underlying === "XLM" && s.kind === OptionKind.Call;
+        const affordable = async () => !locksXlm || canLockXlm(await xlmBalance(this.client, this.address), units);
+        if (redoAsk && askFree && wantAsk && (r.bid === undefined || ask > r.bid) && (await affordable())) {
           const res = await this.client.sellToOpen(s.id, toFixed7(ask), size, TimeInForce.PostOnly);
           Object.assign(r, { askId: BigInt(res.order_id), ask });
         }
@@ -197,6 +203,17 @@ export class BookQuoter {
       this.resting.set(s.id, r);
     }
     if (replaced) this.log(`requoted ${replaced} of ${targets.length} series`);
+  }
+
+  /**
+   * One full turn: fees first, then the collateral of expired options, then
+   * quotes. In this order a drained account can always recover. A step that
+   * fails does not hold up the next.
+   */
+  async turn(minNotional: number) {
+    await ensureGas(this.client, this.address, this.log).catch((e) => this.log(`XLM top-up failed: ${(e as Error).message}`));
+    await this.collect().catch((e) => this.log(`collect failed: ${(e as Error).message}`));
+    await this.pass(minNotional).catch((e) => this.log(`pass failed: ${(e as Error).message}`));
   }
 
   /** Recycles collateral: redeems and settles this account's expired, settled positions. */

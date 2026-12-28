@@ -129,8 +129,7 @@ async function main() {
   const minNotional = toNumber(BigInt(await client.read(client.book.min_notional(), "orderbook")));
   while (!stopping) {
     const t0 = Date.now();
-    await q.pass(minNotional).catch((e) => log(`pass failed: ${(e as Error).message}`));
-    await q.collect().catch((e) => log(`collect failed: ${(e as Error).message}`));
+    await q.turn(minNotional);
     const spotsText = cfg.underlyings.map((u) => `${u} ${spots[u]}`).join(", ");
     log(`pass done in ${((Date.now() - t0) / 1000).toFixed(0)}s (${spotsText}); next in ${cfg.intervalSec}s`);
     await sleep(cfg.intervalSec * 1_000);

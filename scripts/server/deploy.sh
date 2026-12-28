@@ -41,7 +41,7 @@ rsync -az -e "ssh ${SSH_OPTS[*]}" --delete \
   --exclude='.git' --exclude='node_modules/' --exclude='target/' --exclude='dist/' \
   --exclude='.claude/' --exclude='.stellar-keys/' --exclude='apps/relay/data/' \
   --exclude='test_snapshots/' --exclude='*.log' --exclude='.DS_Store' \
-  --exclude='.env.*' --exclude='maker.config.json' --exclude='.kairos-maker-key' \
+  --exclude='.env.*' --exclude='maker.config.json' --exclude='.kairos-maker-key*' \
   "$ROOT/" "$HOST:$STAGE/src/"
 rsync -az -e "ssh ${SSH_OPTS[*]}" "$HERE/remote.sh" "$HOST:$STAGE/remote.sh"
 
