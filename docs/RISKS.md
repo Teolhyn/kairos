@@ -4,7 +4,7 @@ Kairos runs on testnet and **has not been audited**. Do not use it with real fun
 
 ## What the contracts guarantee
 
-- **Full collateralization.** Every long is backed by the most it can ever pay out, held in `options-core`. Rounding always favours the pool: holders' payouts round down and writers' deductions round up. A randomized invariant test checks `collateral ≥ payouts` and `longs == shorts` across thousands of operations.
+- **Full collateralization.** Every long is backed by the most it can ever pay out, held in `options-core`. Rounding always favours the pool: holders' payouts round down and writers' deductions round up. A randomized invariant test checks `collateral ≥ payouts` and `longs == shorts` after every step of hundreds of random operations.
 - **Exits stay open.** A pause stops new writing, listing and matching. It never stops closing, transfers, escrow refunds, settlement or redemption.
 - **Quotes can't be altered or replayed.** The maker authorizes `execute` with the exact quote as its argument, and each `(maker, id)` fills at most once. A cancelled quote stays cancelled for good, whatever its `valid_until`.
 - **Fixed price source.** Each series settles against the oracle it was listed with, at an expiry aligned to that oracle's records.

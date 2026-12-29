@@ -52,7 +52,7 @@ Every division states its direction. Results are rounded so that the pool can ne
 - holder payouts round down;
 - writer debits, required collateral and fees round up.
 
-The randomized invariant test in `contracts/integration-tests/tests/invariants.rs` checks the following after thousands of mixed operations:
+The randomized invariant test in `contracts/integration-tests/tests/invariants.rs` checks the following over hundreds of mixed operations:
 
 - for every series, the longs equal the shorts;
 - the core's token balances equal the tracked collateral;

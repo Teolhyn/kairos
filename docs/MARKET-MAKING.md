@@ -9,9 +9,15 @@ The bot talks to the chain directly. It reads series and oracle prices from the 
 **You need:** Node 22 or later and pnpm. Rust and the stellar CLI are not needed.
 
 ```sh
-git clone <this repo> && cd kairos
+git clone https://github.com/Teolhyn/kairos.git && cd kairos
+pnpm kairos --goal maker
+```
+
+It asks what to quote, writes the config and starts the bot with the hosted faucet. To skip the questions and use the defaults:
+
+```sh
 pnpm install
-pnpm maker
+FAUCET_URL=https://kairos.hynnaconsulting.fi/api pnpm maker
 ```
 
 On the first run on testnet, `pnpm maker` does the setup for you:
@@ -98,7 +104,7 @@ Make sure the account holds enough of each. Quotes the account cannot fund fail,
 
 The testnet faucet gives 25,000 USDC, 0.5 BTC, 5 ETH, 50 SOL and 2,000 XRP, once per hour. Friendbot gives 10,000 XLM. Size your quotes so that calls times size fits in the underlying you hold.
 
-The faucet runs in the relay: `relayUrl` in the deployment file, `http://localhost:8790` by default. If no relay is running, start one with `pnpm dev`, or fund the account yourself.
+The faucet runs in the relay: `relayUrl` in the deployment file, `http://localhost:8790` by default. For the live testnet venue, set `FAUCET_URL=https://kairos.hynnaconsulting.fi/api`, as above. For your own venue, keep `pnpm dev` running.
 
 After expiry the bot redeems the options it holds and settles the ones it wrote, so the collateral comes back for the next round.
 
