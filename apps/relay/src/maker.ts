@@ -12,7 +12,6 @@
 import {
   OrderBookClient,
   fee,
-  makeMarket,
   makerSign,
   toNumber,
   type QuoteJson,
@@ -23,12 +22,10 @@ import {
 import { randomBytes } from "node:crypto";
 import { BookQuoter, DEFAULT_QUOTER } from "./book-quoter.js";
 import { bookMakers, deployment, log, maker, makerSigner, reader, type BookMaker } from "./env.js";
-import { fairValue } from "./fair.js";
+import { fairValue, rfqMarket } from "./fair.js";
 import { getSeries, spotOf } from "./market.js";
 
-const RFQ_SPREAD_BPS = 400;
 const QUOTE_TTL = 45;
-const TICK = 0.0001;
 /** Resting size per series on the book, in options. */
 const BOOK_SIZE: Record<string, number> = { XLM: 1_000, ETH: 2, BTC: 0.1, SOL: 20, XRP: 1_500 };
 
@@ -60,7 +57,7 @@ export async function quote(req: QuoteRequest): Promise<QuoteResponse> {
     const spot = spotOf(s.underlying);
     if (!spot) throw new QuoteError(`no price for ${s.underlying}`);
     const f = fairValue(s, spot).price;
-    const { bid, ask } = makeMarket(f, RFQ_SPREAD_BPS, TICK);
+    const { bid, ask } = rfqMarket(f);
     const takerBuys = leg.side === "buy";
     // The taker sells longs it already holds; otherwise it writes new ones.
     const held = takerBuys ? 0n : BigInt(await reader.core.long_balance({ series_id: s.id, holder: req.taker }).then((t) => t.result));
