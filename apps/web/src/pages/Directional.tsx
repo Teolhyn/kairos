@@ -14,6 +14,26 @@ import { relay, type SeriesView } from "@/lib/relay";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
+/** What the taker pays in USDC: premium plus taker fee. */
+const totalOf = (q: QuoteResponse) => (Number(q.quote.premium) + Number(q.fee)) / 1e7;
+
+/**
+ * A firm quote that costs at most `budget`. The page sizes from an estimated
+ * price; when the maker's price is higher, ask once more for a smaller size.
+ */
+async function quoteWithin(taker: string, seriesId: number, qty: number, budget: number): Promise<QuoteResponse> {
+  const ask = (n: number) => relay.quote({ taker, legs: [{ seriesId, amount: toUnits(n.toFixed(4)).toString(), side: "buy" }] });
+  const first = await ask(qty);
+  if (totalOf(first) <= budget) return first;
+  // 0.1% of room for the price to move between the two quotes.
+  const smaller = Math.floor(((qty * budget) / totalOf(first)) * 0.999 * 1e4) / 1e4;
+  if (smaller > 0) {
+    const second = await ask(smaller);
+    if (totalOf(second) <= budget) return second;
+  }
+  throw new Error("The price moved above your budget. Try again.");
+}
+
 /**
  * "I think X goes up/down by date D": choose the listed spread whose
  * payoff best matches the view, and show the full risk before trading.
@@ -61,7 +81,8 @@ export default function Directional() {
     const perUnit = s.fair * 1.02 * 1.003;
     return Math.max(0, Math.floor(((Number(budget) || 0) / perUnit) * 1e4) / 1e4);
   }
-  const qty = qtyOf();
+  // A quote fixes the size; without one, the size follows the budget and the live price.
+  const qty = quote ? Number(quote.quote.legs[0].amount) / 1e7 : qtyOf();
   const cost = s ? (quote ? Number(quote.quote.premium) / 1e7 / qty : s.fair * 1.02) : 0;
   const width = s ? s.strike2 - s.strike : 0;
   const maxLoss = cost * qty * 1.003;
@@ -78,7 +99,7 @@ export default function Directional() {
     setBusy(true);
     const q = await act(
       "Request quote",
-      () => relay.quote({ taker: wallet.address, legs: [{ seriesId: s.id, amount: toUnits(qty.toFixed(4)).toString(), side: "buy" }] }),
+      () => quoteWithin(wallet.address, s.id, qtyOf(), needed),
       (r) => `Quote: ${fromUnits(BigInt(r.quote.premium), 4)} USDC, firm for 45s`,
     );
     setBusy(false);
